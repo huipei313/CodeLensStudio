@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Check PowerShell scripts are ASCII-only
+        shell: pwsh
+        run: |
+          foreach ($file in 'start.ps1', 'packaging/build.ps1') {
+            $nonAscii = ([System.IO.File]::ReadAllBytes($file) | Where-Object { $_ -gt 127 }).Count
+            Write-Host "$file non-ASCII bytes: $nonAscii"
+            if ($nonAscii -gt 0) { throw "$file must remain ASCII-only for PowerShell 5.1" }
+          }
+
+      - name: Backend lint and tests
+        shell: pwsh
+        run: |
+          uv sync --project backend --locked
+          uv run --project backend --offline --locked ruff check backend packaging
+          uv run --project backend --offline --locked pytest backend/tests
+
+      - name: Frontend typecheck and build
+        shell: pwsh
+        run: |
+          npm.cmd --prefix frontend ci
+          npm.cmd --prefix frontend run typecheck
+          npm.cmd --prefix frontend run build
+
+      - name: Installer C# compile check
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'codelens-csc-check'
+          New-Item -ItemType Directory -Force $tmp | Out-Null
+          $build = Join-Path $tmp 'Build.cs'
+          Set-Content $build 'static class Build { public const string Version = "0.5.0"; }' -Encoding ASCII
+          $csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $src = Join-Path $PWD 'packaging\installer'
+          $opts = @(
+            '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001', '/warnaserror+',
+            '/reference:System.dll', '/reference:System.Core.dll', '/reference:Microsoft.CSharp.dll',
+            '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll',
+            '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
+            "/win32manifest:$src\app.manifest"
+          )
+          & $csc ($opts + "/out:$tmp\Uninstall.exe" + "$src\Uninstall.cs" + "$src\Common.cs" + $build)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $csc ($opts + "/out:$tmp\Setup.exe" + "$src\Setup.cs" + "$src\Common.cs" + $build)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

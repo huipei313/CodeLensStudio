@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Session } from './components/Session';
 import './styles.css';
 import './learning.css';
@@ -12,4 +13,8 @@ for (const type of ['dragover', 'drop'] as const) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(<Session>{(logout) => <App onLogout={logout} />}</Session>);
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary label="应用">
+    <Session>{(logout) => <App onLogout={logout} />}</Session>
+  </ErrorBoundary>,
+);

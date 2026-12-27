@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, type RefObject, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, request } from './api';
 import { runCommand, useCommands, useShortcuts } from './commands';
 import type { Provider } from './components/AiSettings';
@@ -8,9 +8,9 @@ import { Manuals } from './components/Manuals';
 import { Memory } from './components/Memory';
 import { matchRegister, Registers } from './components/Registers';
 import { AuditPanel } from './components/AuditPanel';
-import { CodeEditor, wordAtCursor } from './components/CodeEditor';
 import { ContextPanel } from './components/ContextPanel';
 import { EditorTabs } from './components/EditorTabs';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { EntryList, Timeline, useCollapsed } from './components/EntryPanel';
 import { FileTree } from './components/FileTree';
 import { Progress, Summary, Welcome } from './components/Home';
@@ -52,6 +52,13 @@ import type {
   SystemInfo,
   TreeDir,
 } from './types';
+
+const CodeEditor = lazy(() => import('./components/CodeEditor'));
+
+function wordAtCursor(editor: monaco.editor.ICodeEditor | null): string {
+  const position = editor?.getPosition();
+  return (position && editor?.getModel()?.getWordAtPosition(position)?.word) || '';
+}
 
 const views: Record<View, { label: string; title: string; icon: IconName; key: string }> = {
   entries: { label: '主干', title: '执行主干', icon: 'slice', key: 'Ctrl+Shift+Y' },
@@ -1251,26 +1258,30 @@ function Workspace({
                 </button>
               )}
             </nav>
-            <CodeEditor
-              view={editorView!}
-              place={spot.place}
-              calls={masking ? [] : calls}
-              scope={scope}
-              source={source}
-              notes={fileNotes}
-              findings={audit.findings}
-              onCursor={setCursor}
-              anchors={fileAnchors}
-              highlights={panel === 'assembly' ? highlights : noHighlights}
-              onAnchor={openAnchor}
-              onInspect={(text, column) => { if (panel !== 'learning') inspect(text, column); }}
-              onSelection={setSelection}
-              onDefinition={(word, line) => void definition(word, line)}
-              onOccurrences={occurrences}
-              onNote={writeNote}
-              onCopyLocation={copyLocation}
-              onEditor={(instance) => (editor.current = instance)}
-            />
+            <ErrorBoundary label="代码编辑器">
+              <Suspense fallback={<p className="empty">正在加载编辑器…</p>}>
+                <CodeEditor
+                  view={editorView!}
+                  place={spot.place}
+                  calls={masking ? [] : calls}
+                  scope={scope}
+                  source={source}
+                  notes={fileNotes}
+                  findings={audit.findings}
+                  onCursor={setCursor}
+                  anchors={fileAnchors}
+                  highlights={panel === 'assembly' ? highlights : noHighlights}
+                  onAnchor={openAnchor}
+                  onInspect={(text, column) => { if (panel !== 'learning') inspect(text, column); }}
+                  onSelection={setSelection}
+                  onDefinition={(word, line) => void definition(word, line)}
+                  onOccurrences={occurrences}
+                  onNote={writeNote}
+                  onCopyLocation={copyLocation}
+                  onEditor={(instance) => (editor.current = instance)}
+                />
+              </Suspense>
+            </ErrorBoundary>
           </>
         ) : (
           <Summary overview={overview} onView={reveal} />
@@ -1322,22 +1333,34 @@ function Workspace({
           )}
         </div>
         <div className="lab-body" id="lab-learning" role="tabpanel" hidden={panel !== 'learning'}>
-          <Learning pid={pid} spec={spec} steps={spec ? steps : []} cursor={spot ? { file: spot.view.path, line: cursor } : null}
-            provider={provider} configure={configure} go={go} onMask={mask} onNotes={setNotes} />
+          <ErrorBoundary label="学习面板">
+            <Learning pid={pid} spec={spec} steps={spec ? steps : []} cursor={spot ? { file: spot.view.path, line: cursor } : null}
+              provider={provider} configure={configure} go={go} onMask={mask} onNotes={setNotes} />
+          </ErrorBoundary>
         </div>
         <div className="lab-body" id="lab-registers" role="tabpanel" hidden={panel !== 'registers'}>
-          <Registers pid={pid} token={register.token} tokenVersion={register.version} onPeripherals={setPeripherals} />
+          <ErrorBoundary label="寄存器面板">
+            <Registers pid={pid} token={register.token} tokenVersion={register.version} onPeripherals={setPeripherals} />
+          </ErrorBoundary>
         </div>
         <div className="lab-body" id="lab-assembly" role="tabpanel" hidden={panel !== 'assembly'}>
-          {openedAssembly && <Assembly pid={pid} file={spot?.view ?? null} cursor={cursor} selection={selection}
-            onLine={(line) => spot && void go({ file: spot.view.path, line })} onHighlight={setHighlights} />}
+          {openedAssembly && (
+            <ErrorBoundary label="汇编面板">
+              <Assembly pid={pid} file={spot?.view ?? null} cursor={cursor} selection={selection}
+                onLine={(line) => spot && void go({ file: spot.view.path, line })} onHighlight={setHighlights} />
+            </ErrorBoundary>
+          )}
         </div>
         <div className="lab-body" id="lab-memory" role="tabpanel" hidden={panel !== 'memory'}>
-          <Memory pid={pid} selection={selection} />
+          <ErrorBoundary label="内存面板">
+            <Memory pid={pid} selection={selection} />
+          </ErrorBoundary>
         </div>
         <div className="lab-body" id="lab-manuals" role="tabpanel" hidden={panel !== 'manuals'}>
-          <Manuals pid={pid} target={spot ? { file: spot.view.path, line: cursor } : null}
-            visible={panel === 'manuals'} anchors={anchors} onAnchors={setAnchors} jump={jump} go={go} />
+          <ErrorBoundary label="手册面板">
+            <Manuals pid={pid} target={spot ? { file: spot.view.path, line: cursor } : null}
+              visible={panel === 'manuals'} anchors={anchors} onAnchors={setAnchors} jump={jump} go={go} />
+          </ErrorBoundary>
         </div>
       </div>
     </main>
