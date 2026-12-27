@@ -83,6 +83,14 @@ def _cache(folder: Path, path: str) -> Path:
     return folder / (hashlib.sha256(path.encode()).hexdigest() + ".svd")
 
 
+def load_device(store: Store, pid: str) -> dict | None:
+    path = store.home / "svd" / f"{pid}.device"
+    try:
+        return unpack(path.read_bytes()) if path.exists() else None
+    except (OSError, ValueError, zlib.error) as error:
+        raise CodeLensError("无法读取缓存的设备定义，请重新导入 SVD。") from error
+
+
 class Selection(BaseModel):
     path: str = Field(min_length=1, max_length=500)
 
@@ -105,11 +113,8 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
 
     @app.get(prefix)
     def device(pid: str) -> dict | None:
-        path = active(pid)
-        try:
-            return unpack(path.read_bytes()) if path.exists() else None
-        except (OSError, ValueError, zlib.error) as error:
-            raise CodeLensError("无法读取缓存的设备定义，请重新导入 SVD。") from error
+        studio.workspace(pid)
+        return load_device(store, pid)
 
     @app.post(prefix)
     async def upload(pid: str, request: Request) -> dict:

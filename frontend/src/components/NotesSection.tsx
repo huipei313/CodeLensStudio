@@ -141,6 +141,7 @@ export function NotesSection({ pid, notes, target, go, onChange, onError }: Prop
           载入 JSON
           <input type="file" accept="application/json,.json" onChange={(event) => void load(event)} />
         </label>
+        <a className="text-button" href={api.reportUrl(pid)} title="导出笔记、手册锚点与安全审计" download>学习报告</a>
         <a className="text-button" href={api.exportNotesUrl(pid)} download>
           导出 JSON
         </a>

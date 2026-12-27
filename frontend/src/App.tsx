@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError } from './api';
+import { api, ApiError, request } from './api';
+import { AiSettings, type Provider } from './components/AiSettings';
+import { Learning } from './components/Learning';
 import { Assembly } from './components/Assembly';
 import { Manuals } from './components/Manuals';
 import { Memory } from './components/Memory';
@@ -38,7 +40,7 @@ import type {
 } from './types';
 
 type Tab = 'entries' | 'files' | 'audit';
-const panels = { context: '上下文', registers: '寄存器', assembly: '汇编', memory: '内存', manuals: '手册' };
+const panels = { context: '上下文', learning: '学习', registers: '寄存器', assembly: '汇编', memory: '内存', manuals: '手册' };
 type Panel = keyof typeof panels;
 const noHighlights: number[] = [];
 
@@ -60,7 +62,13 @@ const LAST_PROJECT = 'codelens.project';
 const DEFAULT_DEPTH = 6;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function App() {
+export function App({ onLogout }: { onLogout?: () => void }) {
+  const [provider, setProvider] = useState<Provider>();
+  const [showSettings, setShowSettings] = useState(false);
+  useEffect(() => {
+    request<Provider>('/api/ai/settings').then(setProvider, () => setProvider(undefined));
+  }, []);
+  const configure = provider?.editable ? () => setShowSettings(true) : undefined;
   const [projects, setProjects] = useState<Project[]>([]);
   const [job, setJob] = useState<Job | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -172,7 +180,10 @@ export function App() {
         onRemove={(project) => void remove(project)}
         onRefresh={() => loaded && void open(loaded.overview.project, true)}
         onHit={(found) => setHit({ ...found })}
+        onSettings={configure}
+        onLogout={onLogout}
       />
+      {showSettings && provider && <AiSettings current={provider} onSave={setProvider} onClose={() => setShowSettings(false)} />}
       {error && (
         <div className="banner" role="alert">
           <Icon name="warning" />
@@ -188,6 +199,8 @@ export function App() {
         <Workspace
           key={`${loaded.overview.project.id}-${loaded.overview.project.opened_at}`}
           loaded={loaded}
+          provider={provider}
+          configure={configure}
           hit={hit}
           onNoise={saveNoise}
           onEditRules={() => setDialog('noise')}
@@ -217,9 +230,11 @@ interface WorkspaceProps {
   onNoise: (settings: NoiseSettings) => Promise<void>;
   onEditRules: () => void;
   onError: (reason: unknown) => void;
+  provider?: Provider;
+  configure?: () => void;
 }
 
-function Workspace({ loaded, hit, onNoise, onEditRules, onError }: WorkspaceProps) {
+function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, configure }: WorkspaceProps) {
   const { overview, tree, audit } = loaded;
   const pid = overview.project.id;
   const { settings } = overview.noise;
@@ -524,6 +539,23 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError }: WorkspaceProp
     }
   };
 
+  const [masks, setMasks] = useState<Place[]>([]);
+  const mask = useCallback((refs: Place[]) => {
+    setMasks(refs);
+    if (refs.length) void go(refs[0]);
+  }, [go]);
+  const masking = panel === 'learning' && masks.length > 0;
+  const editorView = useMemo(() => {
+    if (!spot || !masking) return spot?.view;
+    const lines = spot.view.text.split('\n');
+    masks.forEach((ref, i) => {
+      if (ref.file === spot.view.path) lines[ref.line - 1] = `    /* 填空 ${i + 1}  ________ */`;
+    });
+    return { ...spot.view, text: lines.join('\n') };
+  }, [spot?.view, masks, masking]);
+  const spec = slice && showTimeline ? {
+    function: slice.function, depth: slice.depth, expand: slice.expand, collapsed: [...collapsed],
+  } : null;
   const sliceCalls = onStepNow && step && (step.children.length > 0 || step.state === 'leaf') ? step : null;
   const calls = useMemo(() => {
     if (sliceCalls) return callsFromSlice(sliceCalls);
@@ -651,9 +683,9 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError }: WorkspaceProp
               <span className="muted">第 {cursor} 行</span>
             </nav>
             <CodeEditor
-              view={spot.view}
+              view={editorView!}
               place={spot.place}
-              calls={calls}
+              calls={masking ? [] : calls}
               scope={scope}
               source={source}
               notes={fileNotes}
@@ -662,7 +694,7 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError }: WorkspaceProp
               anchors={fileAnchors}
               highlights={panel === 'assembly' ? highlights : noHighlights}
               onAnchor={openAnchor}
-              onInspect={inspect}
+              onInspect={(text, column) => { if (panel !== 'learning') inspect(text, column); }}
               onSelection={setSelection}
               onDefinition={(word, line) => void definition(word, line)}
             />
@@ -710,12 +742,17 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError }: WorkspaceProp
           ) : (
             <section className="lab-intro">
               <p>打开文件或选择左侧入口，查看调用关系、变量和笔记。</p>
+              <button onClick={() => setPanel('learning')}>切片精读<span className="sub">跟踪数据流，重填关键行，核对手推结果</span></button>
               <button onClick={() => setPanel('registers')}>寄存器<span className="sub">导入 SVD，解析快照和位域差异</span></button>
               <button onClick={() => { setOpenedAssembly(true); setPanel('assembly'); }}>汇编剖析<span className="sub">逐行对照指令，比较代码段大小</span></button>
               <button onClick={() => setPanel('memory')}>内存剖析<span className="sub">分析 MAP / ELF，查看对齐和数值位模式</span></button>
               <button onClick={() => setPanel('manuals')}>手册联读<span className="sub">挂载 PDF，把高亮摘录关联到源码行</span></button>
             </section>
           )}
+        </div>
+        <div className="lab-body" id="lab-learning" role="tabpanel" hidden={panel !== 'learning'}>
+          <Learning pid={pid} spec={spec} steps={spec ? steps : []} cursor={spot ? { file: spot.view.path, line: cursor } : null}
+            provider={provider} configure={configure} go={go} onMask={mask} onNotes={setNotes} />
         </div>
         <div className="lab-body" id="lab-registers" role="tabpanel" hidden={panel !== 'registers'}>
           <Registers pid={pid} token={register.token} tokenVersion={register.version} onPeripherals={setPeripherals} />

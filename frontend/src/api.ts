@@ -31,6 +31,7 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError('连接不到本地服务，请确认 CodeLens Studio 仍在运行。', 0);
   }
+  if (response.status === 401 && url !== '/api/session') window.dispatchEvent(new Event('session-expired'));
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
     const detail = typeof body?.detail === 'string' ? body.detail : `请求失败（${response.status}）`;
@@ -84,4 +85,5 @@ export const api = {
   importNotes: (pid: string, document: unknown) =>
     send<{ imported: number; unchanged: number; total: number }>('POST', `${base(pid)}/notes/import`, document),
   exportNotesUrl: (pid: string) => `${base(pid)}/notes/export`,
+  reportUrl: (pid: string) => `${base(pid)}/report`,
 };

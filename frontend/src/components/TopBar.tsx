@@ -14,6 +14,8 @@ interface Props {
   onRemove: (project: Project) => void;
   onRefresh: () => void;
   onHit: (hit: SearchHit) => void;
+  onSettings?: () => void;
+  onLogout?: () => void;
 }
 
 export function TopBar(props: Props) {
@@ -46,6 +48,8 @@ export function TopBar(props: Props) {
       )}
       <span className="grow" />
       {overview && <SearchBox key={overview.project.id} pid={overview.project.id} input={searchInput} onHit={onHit} />}
+      {props.onSettings && <button className="button" onClick={props.onSettings}>AI 设置</button>}
+      {props.onLogout && <button className="text-button logout" onClick={props.onLogout}>退出登录</button>}
     </header>
   );
 }

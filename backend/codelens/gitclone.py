@@ -71,7 +71,7 @@ def remove_tree(path: Path, inside: Path) -> None:
 
 def _run(arguments: list[str], timeout: float) -> tuple[int, str]:
     environment = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k not in ("CODELENS_AI_API_KEY", "CODELENS_ACCESS_TOKEN")},
         "GIT_TERMINAL_PROMPT": "0",
         "GCM_INTERACTIVE": "never",
         "GIT_LFS_SKIP_SMUDGE": "1",

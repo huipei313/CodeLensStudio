@@ -9,3 +9,5 @@ frontend/public/pdfjs/
 *.tsbuildinfo
 .codelens-studio/
 *.log
+.env
+.env.*

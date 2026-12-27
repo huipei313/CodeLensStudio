@@ -1,13 +1,19 @@
 # Installs dependencies and starts CodeLens Studio.
 #   .\start.ps1        build the frontend and serve everything on one port
 #   .\start.ps1 -Dev   run the backend and the Vite dev server with hot reload
+#   .\start.ps1 -Lan   require CODELENS_ACCESS_TOKEN and listen on all IPv4 interfaces
 param(
     [switch]$Dev,
-    [int]$Port = 8765,
-    [switch]$NoBrowser
+    [ValidateRange(1, 65535)][int]$Port = 8765,
+    [switch]$NoBrowser,
+    [switch]$Lan
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Dev -and $Lan) { throw 'LAN access is only available in single-port mode.' }
+if ($Lan -and -not $env:CODELENS_ACCESS_TOKEN) {
+    throw 'Set CODELENS_ACCESS_TOKEN to a random token of at least 32 characters before using -Lan.'
+}
 $backend = Join-Path $PSScriptRoot 'backend'
 $frontend = Join-Path $PSScriptRoot 'frontend'
 
@@ -19,8 +25,21 @@ foreach ($tool in 'uv', 'npm.cmd') {
 }
 
 function Invoke-In([string]$Directory, [string]$Command, [string[]]$Arguments) {
+    $accessToken = $env:CODELENS_ACCESS_TOKEN
+    $aiKey = $env:CODELENS_AI_API_KEY
     Push-Location $Directory
-    try { & $Command @Arguments } finally { Pop-Location }
+    try {
+        if ($Command -eq 'npm.cmd' -or $Arguments[0] -eq 'sync') {
+            $env:CODELENS_ACCESS_TOKEN = $null
+            $env:CODELENS_AI_API_KEY = $null
+        }
+        & $Command @Arguments
+    }
+    finally {
+        $env:CODELENS_ACCESS_TOKEN = $accessToken
+        $env:CODELENS_AI_API_KEY = $aiKey
+        Pop-Location
+    }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
@@ -34,7 +53,8 @@ if (-not $installed -or $installed.LastWriteTime -lt $lock.LastWriteTime) {
 
 if (-not $Dev) {
     Invoke-In $frontend 'npm.cmd' @('run', 'build')
-    $arguments = @('run', 'python', '-m', 'codelens', '--port', $Port)
+    $arguments = @('run', '--locked', 'python', '-m', 'codelens', '--port', $Port)
+    if ($Lan) { $arguments += @('--host', '0.0.0.0') }
     if ($NoBrowser) { $arguments += '--no-browser' }
     Invoke-In $backend 'uv' $arguments
     exit 0
@@ -42,7 +62,8 @@ if (-not $Dev) {
 
 # The Vite proxy forwards /api to this fixed port.
 $service = Start-Process 'uv' -WorkingDirectory $backend -NoNewWindow -PassThru -ArgumentList @(
-    'run', 'uvicorn', 'codelens.api:create_app', '--factory', '--reload', '--reload-dir', 'codelens', '--port', '8765'
+    'run', '--locked', 'uvicorn', 'codelens.api:create_app', '--factory', '--reload', '--reload-dir', 'codelens',
+    '--host', '127.0.0.1', '--port', '8765', '--no-proxy-headers', '--no-access-log'
 )
 try {
     $vite = @('run', 'dev')

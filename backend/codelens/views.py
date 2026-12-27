@@ -228,12 +228,12 @@ def function_view(workspace: Workspace, function_id: str) -> dict:
         "sides": _side(contexts),
         "callers": sorted(callers.values(), key=lambda c: (c["noise"] is not None, c["file"], c["start"])),
         "callees": list(callees.values()),
-        "variables": _function_variables(graph, function),
+        "variables": function_variables(graph, function),
         "findings": _findings_for(workspace, function_id),
     }
 
 
-def _function_variables(graph: ProjectGraph, function: Function) -> list[dict]:
+def function_variables(graph: ProjectGraph, function: Function, *, include_sides: bool = True) -> list[dict]:
     used: dict[tuple[str, str], dict] = {}
     names = {access["name"] for access in function.facts["accesses"]}
     for name in names:
@@ -262,7 +262,7 @@ def _function_variables(graph: ProjectGraph, function: Function) -> list[dict]:
                 "line": variable.facts["line"],
                 "read": sorted(set(item["read"])),
                 "write": sorted(set(item["write"])),
-                "sides": _variable_sides(graph, variable, item["path"]),
+                "sides": _variable_sides(graph, variable, item["path"]) if include_sides else {},
             }
         )
     return sorted(result, key=lambda v: (min(v["read"] + v["write"]), v["name"]))

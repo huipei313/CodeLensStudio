@@ -1,4 +1,4 @@
-"""HTTP API and static hosting. The service is meant for the local machine only."""
+"""HTTP API and single-port static hosting."""
 
 from __future__ import annotations
 
@@ -10,19 +10,18 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, compiler, manuals, memory, svd, views
+from . import __version__, access, compiler, lessons, manuals, memory, report, svd, views
 from .errors import CodeLensError
 from .noise import NoiseSettingsError
 from .slicer import DEFAULT_DEPTH, build_slice
 from .store import MAX_NOTE_LENGTH, Store
 from .workspace import Studio
 
-LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 DEFAULT_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 # Windows takes these types from the registry, where other software sometimes maps .js to text/plain.
@@ -64,7 +63,7 @@ class NoteUpdate(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_NOTE_LENGTH)
 
 
-def create_app(home: Path | None = None, dist: Path | None = None) -> FastAPI:
+def create_app(home: Path | None = None, dist: Path | None = None, *, access_token: str | None = None) -> FastAPI:
     store = Store(home)
     studio = Studio(store)
 
@@ -76,16 +75,12 @@ def create_app(home: Path | None = None, dist: Path | None = None) -> FastAPI:
     app = FastAPI(title="CodeLens Studio", version=__version__, lifespan=lifespan)
     app.state.studio = studio
 
-    @app.middleware("http")
-    async def same_origin_only(request: Request, call_next):
-        # Other web pages must not be able to drive this service from the user's browser.
-        origin = request.headers.get("origin")
-        local = f"{request.url.scheme}://{request.headers.get('host')}"
-        if origin and request.method not in ("GET", "HEAD") and origin != local:
-            return JSONResponse({"detail": "拒绝来自其他网站的请求。"}, status_code=403)
-        return await call_next(request)
+    access.register(app, access_token)
 
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, _error: RequestValidationError):
+        # FastAPI's default error includes the original input, which may contain credentials.
+        return JSONResponse({"detail": "参数格式或范围有误，请检查输入。"}, status_code=422)
 
     @app.exception_handler(CodeLensError)
     async def known_error(_request: Request, error: CodeLensError):
@@ -241,6 +236,8 @@ def create_app(home: Path | None = None, dist: Path | None = None) -> FastAPI:
     memory.register(app, studio, store)
     manuals.register(app, studio, store)
     svd.register(app, studio, store)
+    lessons.register(app, studio, store)
+    report.register(app, studio, store)
 
     # ---- frontend ----------------------------------------------------------------------------------
 

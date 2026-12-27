@@ -1,0 +1,66 @@
+.provider > label { display: grid; gap: 5px; }
+.provider > label.check { display: flex; gap: 8px; align-items: center; }
+.provider :is(input, select) { min-width: 0; }
+.provider .sub { margin-top: -7px; }
+.access { display: grid; place-items: center; height: 100%; padding: 16px; overflow: auto; }
+.access form { display: grid; gap: 14px; width: min(380px, 100%); }
+.access h1 { display: flex; gap: 10px; font-size: 18px; margin-bottom: 12px; }
+.access .button { justify-self: start; }
+.logout { white-space: nowrap; }
+.breadcrumb .link, .breadcrumb > span:not(.muted, .grow, .separator, .stale) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.breadcrumb .muted { margin-left: 6px; }
+.note-tools { flex-wrap: wrap; gap: 8px; }
+.learning { padding: 15px 16px 24px; display: grid; gap: 14px; line-height: 1.7; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.learning h2 { font-weight: 600; font-size: 15px; }
+.learning h3 { font-weight: 600; font-size: 14px; }
+.learning header, .lesson-scope, .lesson-outline button, .citations, .lesson-change { display: flex; align-items: baseline; gap: 8px; }
+.learning header a { text-decoration: none; font-size: 12px; }
+.learning header a:hover { text-decoration: underline; }
+.lesson-scope { border-top: 1px solid var(--line); padding-top: 12px; color: var(--soft); }
+.lesson-scope strong { min-width: 0; color: var(--text); font-size: 14px; }
+.lesson-scope > span { flex: none; }
+.lesson-disclosure { margin-top: -8px; }
+.lesson-intro, .lesson-start, .lesson-result, .learning article, .review { display: grid; gap: 9px; justify-items: start; min-width: 0; }
+.lesson-result > *, .learning article > *, .review p { min-width: 0; max-width: 100%; }
+.lesson-intro p, .lesson-start p, .lesson-hint { color: var(--soft); }
+.lesson-modes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: var(--line); padding: 1px; }
+.lesson-modes button { background: var(--panel); text-align: center; padding: 6px 1px; grid-column: span 2; color: var(--soft); font-size: 12px; }
+.lesson-modes button:nth-child(-n+2) { grid-column: span 3; font-size: 13px; }
+.lesson-modes button:hover { color: var(--text); background: var(--hover); }
+.lesson-modes button[aria-pressed=true] { color: var(--text); background: var(--selected); box-shadow: inset 0 -2px var(--thread); }
+.lesson-change, .citations { flex-wrap: wrap; }
+.lesson-result article { border-top: 1px solid var(--line); padding: 12px 0; width: 100%; }
+.lesson-result article p { white-space: pre-wrap; }
+.lesson-result label { width: 100%; }
+.lesson-result textarea { display: block; margin-top: 6px; line-height: 1.6; }
+.review { border-left: 2px solid var(--thread); padding-left: 10px; gap: 4px; }
+.lesson-outline { border-top: 1px solid var(--line); padding-top: 10px; }
+.lesson-outline summary { color: var(--soft); cursor: pointer; }
+.lesson-outline button { padding: 4px 0; width: 100%; }
+.lesson-outline button:hover { background: var(--hover); }
+.lesson-outline .sub { margin-left: auto; }
+@media (max-width: 1150px) {
+  .topbar .brand span { display: none; }
+  .topbar .project-name { max-width: 13vw; }
+}
+@media (max-width: 850px) {
+  .topbar { flex-wrap: wrap; height: auto; padding: 7px; gap: 5px; }
+  .topbar .search { order: 1; width: 100%; }
+  .topbar .popover { position: fixed; left: 6px; right: 6px; width: auto; top: 46px; }
+  .topbar .results { top: 80px; }
+  .topbar .button { padding: 0 6px; }
+}
+@media (max-width: 600px) {
+  .topbar .brand, .topbar .button > .icon { display: none; }
+  .stepbar-main .button { padding: 0 6px; }
+  .step-info { max-height: 40px; overflow: auto; }
+  .topbar .menu .button { max-width: 22vw; }
+  .topbar:has(.logout) .search { width: calc(100% - 58px); }
+  .topbar .logout { order: 2; }
+  .workspace, .workspace:has(.right-wrap.tools) { grid-template: minmax(110px, 1fr) minmax(120px, 1.4fr) minmax(150px, 2fr) / minmax(0, 1fr); overflow-y: auto; }
+  .workspace .panel.left { grid-area: 1 / 1; width: 100% !important; max-width: none; border-bottom: 1px solid var(--line); }
+  .workspace .splitter { display: none; }
+  .workspace .center { grid-area: 2 / 1; }
+  .workspace .right-wrap { grid-area: 3 / 1; }
+  .learning { padding: 10px; gap: 10px; }
+}

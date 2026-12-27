@@ -1,0 +1,84 @@
+import { useState } from 'react';
+import { send } from '../api';
+import { Dialog } from './Dialog';
+
+export type Provider = {
+  base_url: string;
+  model: string;
+  format: 'json_schema' | 'json_object' | 'prompt';
+  local: boolean;
+  has_key: boolean;
+  ready: boolean;
+  editable: boolean;
+  error?: string;
+};
+
+interface Props {
+  current: Provider;
+  onSave: (settings: Provider) => void;
+  onClose: () => void;
+}
+
+export function AiSettings({ current, onSave, onClose }: Props) {
+  const [url, setUrl] = useState(current.base_url);
+  const [model, setModel] = useState(current.model);
+  const [format, setFormat] = useState(current.format);
+  const [local, setLocal] = useState(current.local);
+  const [clear, setClear] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(current.error ?? '');
+  const keep = current.has_key && url.trim() === current.base_url && !local;
+  const apply = async (task: Promise<Provider>) => {
+    setPending(true);
+    try {
+      onSave(await task);
+      onClose();
+    } catch (reason) {
+      setError((reason as Error).message);
+      setPending(false);
+    }
+  };
+  return <Dialog title="AI 设置" onClose={onClose}>
+    <form className="provider dialog-scroll" autoComplete="off" onSubmit={(event) => {
+      event.preventDefault();
+      const field = event.currentTarget.elements.namedItem('credential') as HTMLInputElement;
+      const key = field.value.trim();
+      field.value = '';
+      void apply(send('PUT', '/api/ai/settings', { base_url: url.trim(), model: model.trim(), format, local,
+        api_key: local || clear ? '' : key || undefined }));
+    }}>
+      <p className="muted">仅在你请求讲解、出题或批改时连接模型。配置和密钥保存在服务所在电脑，不写入工程。</p>
+      <label>OpenAI 兼容端点
+        <input type="url" placeholder="https://…/v1" value={url} required spellCheck={false}
+          onChange={(e) => setUrl(e.target.value)} />
+      </label>
+      <p className="sub">填写 API 基址或完整的 /chat/completions 地址。远端请使用 HTTPS，不要在网址中附加密钥。</p>
+      <label>模型名<input required value={model} spellCheck={false} placeholder="与服务端的模型 ID 一致"
+        onChange={(e) => setModel(e.target.value)} /></label>
+      <label className="check"><input type="checkbox" checked={local} onChange={(e) => {
+        setLocal(e.target.checked);
+        if (e.target.checked && !url) setUrl('http://127.0.0.1:11434/v1');
+      }} />本机免密模式（如 Ollama，仅回环地址）</label>
+      <label>API Key<input name="credential" key={`${local}-${clear}`} type="password" disabled={local || clear}
+        autoComplete="new-password" spellCheck={false} maxLength={4096}
+        placeholder={local ? '本机免密' : keep ? '已保存，留空保留原密钥' : '未配置密钥时仅使用离线功能'} /></label>
+      {keep && <label className="check"><input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} />清除已保存的密钥</label>}
+      {current.has_key && !keep && <p className="sub">更改端点或使用免密模式后，原密钥不会沿用。</p>}
+      <label>输出格式<select value={format} onChange={(e) => setFormat(e.target.value as Provider['format'])}>
+        <option value="json_schema">严格 JSON Schema</option>
+        <option value="json_object">JSON 对象 · 兼容代理</option>
+        <option value="prompt">提示词指定 JSON · 不发送 response_format</option>
+      </select></label>
+      <p className="sub">三种格式都要通过本机结构和源码引用校验。切换格式可适配不同代理。</p>
+      {error && <p role="alert" className="error-text">{error}</p>}
+      <footer className="dialog-foot">
+        <button type="button" className="text-button" disabled={pending} onClick={() => {
+          if (window.confirm('删除界面保存的设置和密钥，恢复使用环境变量与 .env？')) void apply(send('DELETE', '/api/ai/settings'));
+        }}>恢复环境配置</button>
+        <span className="grow" />
+        <button type="button" className="button" onClick={onClose}>取消</button>
+        <button className="button primary" disabled={pending} type="submit">保存设置</button>
+      </footer>
+    </form>
+  </Dialog>;
+}
