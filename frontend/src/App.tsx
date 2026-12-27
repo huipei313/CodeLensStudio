@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from './api';
+import { Assembly } from './components/Assembly';
+import { Manuals } from './components/Manuals';
+import { Memory } from './components/Memory';
+import { matchRegister, Registers } from './components/Registers';
 import { AuditPanel } from './components/AuditPanel';
 import { CodeEditor } from './components/CodeEditor';
 import { ContextPanel } from './components/ContextPanel';
@@ -16,6 +20,8 @@ import { StepBar } from './components/StepBar';
 import { TopBar } from './components/TopBar';
 import { callsFromFunction, callsFromSlice } from './inline';
 import type {
+  Anchor,
+  SourceSelection,
   Audit,
   FileView,
   FunctionView,
@@ -32,6 +38,9 @@ import type {
 } from './types';
 
 type Tab = 'entries' | 'files' | 'audit';
+const panels = { context: '上下文', registers: '寄存器', assembly: '汇编', memory: '内存', manuals: '手册' };
+type Panel = keyof typeof panels;
+const noHighlights: number[] = [];
 
 interface Loaded {
   overview: Overview;
@@ -119,7 +128,7 @@ export function App() {
   const remove = async (project: Project) => {
     const detail =
       project.kind === 'github' ? '本机缓存的克隆会被删除，' : '本地目录不受影响，';
-    if (!window.confirm(`从列表移除 ${project.name}？${detail}读码笔记会保留。`)) return;
+    if (!window.confirm(`从列表移除 ${project.name}？${detail}读码笔记、手册和锚点会保留。`)) return;
     try {
       await api.remove(project.id);
       if (loaded?.overview.project.id === project.id) setLoaded(null);
@@ -228,6 +237,29 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError }: WorkspaceProp
   const [context, setContext] = useState<FunctionView | null>(null);
   const [leftWidth, setLeftWidth] = useWidth('codelens.left', 300);
   const [rightWidth, setRightWidth] = useWidth('codelens.right', 320);
+  const [toolWidth, setToolWidth] = useWidth('codelens.tools', 480);
+  const [panel, setPanel] = useState<Panel>('context');
+  const [peripherals, setPeripherals] = useState<string[]>([]);
+  const [register, setRegister] = useState({ token: '', version: 0 });
+  const [selection, setSelection] = useState<SourceSelection | null>(null);
+  const [highlights, setHighlights] = useState<number[]>([]);
+  const [anchors, setAnchors] = useState<Anchor[]>([]);
+  const [jump, setJump] = useState<Anchor | null>(null);
+  const [openedAssembly, setOpenedAssembly] = useState(false);
+  const fileAnchors = useMemo(() => anchors.filter((a) => a.file === spot?.view.path), [anchors, spot?.view.path]);
+  const inContext = panel === 'context';
+  const inspect = (text: string, column: number) => {
+    const token = matchRegister(text, column, peripherals);
+    if (!token) return;
+    setRegister((previous) => ({ token, version: previous.version + 1 }));
+    setPanel('registers');
+  };
+  const openAnchor = (id: string) => {
+    const anchor = anchors.find((pin) => pin.id === id);
+    if (!anchor) return;
+    setPanel('manuals');
+    setJump({ ...anchor });
+  };
 
   // ---- loading code -------------------------------------------------------------------------------
 
@@ -627,6 +659,11 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError }: WorkspaceProp
               notes={fileNotes}
               findings={audit.findings}
               onCursor={setCursor}
+              anchors={fileAnchors}
+              highlights={panel === 'assembly' ? highlights : noHighlights}
+              onAnchor={openAnchor}
+              onInspect={inspect}
+              onSelection={setSelection}
               onDefinition={(word, line) => void definition(word, line)}
             />
           </>
@@ -634,10 +671,20 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError }: WorkspaceProp
           <Summary overview={overview} onTab={setTab} />
         )}
       </section>
-      {spot && (
-        <>
-          <Splitter label="右侧栏宽度" width={rightWidth} direction={-1} onChange={setRightWidth} />
-          <div className="right-wrap" style={{ width: rightWidth }}>
+      <Splitter label="右侧栏宽度" width={inContext ? rightWidth : toolWidth} direction={-1}
+        onChange={inContext ? setRightWidth : setToolWidth} />
+      <div className={`right-wrap${inContext ? '' : ' tools'}`} style={{ width: inContext ? rightWidth : toolWidth }}>
+        <div className="tabs lab-tabs" role="tablist" aria-label="分析工具">
+          {(Object.keys(panels) as Panel[]).map((key) => (
+            <button key={key} type="button" role="tab" aria-selected={panel === key} aria-controls={`lab-${key}`}
+              onClick={() => {
+                if (key === 'assembly') setOpenedAssembly(true);
+                setPanel(key);
+              }}>{panels[key]}</button>
+          ))}
+        </div>
+        <div className="lab-body" id="lab-context" role="tabpanel" hidden={!inContext}>
+          {spot ? (
             <ContextPanel
               pid={pid}
               file={spot.view}
@@ -660,9 +707,31 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError }: WorkspaceProp
                 onError={(message) => onError(new ApiError(message, 0))}
               />
             </ContextPanel>
-          </div>
-        </>
-      )}
+          ) : (
+            <section className="lab-intro">
+              <p>打开文件或选择左侧入口，查看调用关系、变量和笔记。</p>
+              <button onClick={() => setPanel('registers')}>寄存器<span className="sub">导入 SVD，解析快照和位域差异</span></button>
+              <button onClick={() => { setOpenedAssembly(true); setPanel('assembly'); }}>汇编剖析<span className="sub">逐行对照指令，比较代码段大小</span></button>
+              <button onClick={() => setPanel('memory')}>内存剖析<span className="sub">分析 MAP / ELF，查看对齐和数值位模式</span></button>
+              <button onClick={() => setPanel('manuals')}>手册联读<span className="sub">挂载 PDF，把高亮摘录关联到源码行</span></button>
+            </section>
+          )}
+        </div>
+        <div className="lab-body" id="lab-registers" role="tabpanel" hidden={panel !== 'registers'}>
+          <Registers pid={pid} token={register.token} tokenVersion={register.version} onPeripherals={setPeripherals} />
+        </div>
+        <div className="lab-body" id="lab-assembly" role="tabpanel" hidden={panel !== 'assembly'}>
+          {openedAssembly && <Assembly pid={pid} file={spot?.view ?? null} cursor={cursor} selection={selection}
+            onLine={(line) => spot && void go({ file: spot.view.path, line })} onHighlight={setHighlights} />}
+        </div>
+        <div className="lab-body" id="lab-memory" role="tabpanel" hidden={panel !== 'memory'}>
+          <Memory pid={pid} selection={selection} />
+        </div>
+        <div className="lab-body" id="lab-manuals" role="tabpanel" hidden={panel !== 'manuals'}>
+          <Manuals pid={pid} target={spot ? { file: spot.view.path, line: cursor } : null}
+            visible={panel === 'manuals'} anchors={anchors} onAnchors={setAnchors} jump={jump} go={go} />
+        </div>
+      </div>
     </main>
   );
 }

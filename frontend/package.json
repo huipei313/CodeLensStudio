@@ -1,15 +1,18 @@
 {
   "name": "codelens-studio-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
+    "predev": "node pdf-assets.mjs",
     "dev": "vite",
+    "prebuild": "node pdf-assets.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
     "monaco-editor": "^0.58.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

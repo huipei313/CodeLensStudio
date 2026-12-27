@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device schemaVersion="1.3">
+  <name>DemoDevice</name>
+  <version>1.0</version>
+  <description>Synthetic peripheral for register inspection.</description>
+  <addressUnitBits>8</addressUnitBits><width>32</width>
+  <size>32</size><access>read-write</access><resetValue>0x0</resetValue><resetMask>0xFFFFFFFF</resetMask>
+  <peripherals>
+    <peripheral>
+      <name>TIMER0</name>
+      <description>Timer</description>
+      <baseAddress>0x40001000</baseAddress>
+      <registers>
+        <register>
+          <name>CTRL</name><description>Timer control</description>
+          <addressOffset>0x00</addressOffset><resetValue>0x2</resetValue>
+          <fields>
+            <field>
+              <name>ENABLE</name><description>Enable the timer</description>
+              <bitOffset>0</bitOffset><bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>MODE</name><description>Counting mode</description>
+              <bitRange>[2:1]</bitRange>
+              <enumeratedValues>
+                <name>Modes</name>
+                <enumeratedValue><name>OFF</name><description>Disabled</description><value>0</value></enumeratedValue>
+                <enumeratedValue><name>UP</name><description>Count up</description><value>0b01</value></enumeratedValue>
+                <enumeratedValue><name>DOWN</name><description>Count down</description><value>#10</value></enumeratedValue>
+                <enumeratedValue><name>OTHER</name><description>Reserved</description><isDefault>true</isDefault></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>PENDING</name><description>Write 1 to clear</description>
+              <lsb>8</lsb><msb>8</msb><modifiedWriteValues>oneToClear</modifiedWriteValues>
+            </field>
+            <field>
+              <name>BUSY</name><description>Operation in progress</description>
+              <bitOffset>15</bitOffset><bitWidth>1</bitWidth><access>read-only</access>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>STATUS</name><description>Current status</description>
+          <addressOffset>0x04</addressOffset><access>read-only</access>
+          <fields>
+            <field derivedFrom="TIMER0.CTRL.BUSY"><name>ACTIVE</name><bitOffset>0</bitOffset></field>
+          </fields>
+        </register>
+        <register derivedFrom="CTRL">
+          <name>SHADOW</name><addressOffset>8</addressOffset><access>write-only</access>
+        </register>
+        <cluster>
+          <dim>2</dim><dimIncrement>0x20</dimIncrement>
+          <name>CHANNEL[%s]</name><description>Capture channels</description><addressOffset>0x40</addressOffset>
+          <register>
+            <dim>2</dim><dimIncrement>4</dimIncrement><dimIndex>A-B</dimIndex>
+            <name>CFG%s</name><addressOffset>0</addressOffset><size>16</size><resetMask>0xFFFF</resetMask>
+            <fields>
+              <field>
+                <dim>2</dim><dimIncrement>4</dimIncrement><dimIndex>1,3</dimIndex>
+                <name>SEL%s</name><bitOffset>0</bitOffset><bitWidth>2</bitWidth>
+                <enumeratedValues derivedFrom="TIMER0.CTRL.MODE.Modes"/>
+              </field>
+            </fields>
+          </register>
+        </cluster>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="TIMER0">
+      <name>TIMER1</name><baseAddress>0x40002000</baseAddress>
+    </peripheral>
+  </peripherals>
+</device>

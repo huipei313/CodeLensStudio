@@ -8,7 +8,6 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -16,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, views
+from . import __version__, compiler, manuals, memory, svd, views
 from .errors import CodeLensError
 from .noise import NoiseSettingsError
 from .slicer import DEFAULT_DEPTH, build_slice
@@ -28,6 +27,8 @@ DEFAULT_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 # Windows takes these types from the registry, where other software sometimes maps .js to text/plain.
 mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("text/css", ".css")
 
 _MISSING_FRONTEND = """<!doctype html><meta charset="utf-8"><title>CodeLens Studio</title>
@@ -79,7 +80,8 @@ def create_app(home: Path | None = None, dist: Path | None = None) -> FastAPI:
     async def same_origin_only(request: Request, call_next):
         # Other web pages must not be able to drive this service from the user's browser.
         origin = request.headers.get("origin")
-        if origin and request.method not in ("GET", "HEAD") and urlsplit(origin).hostname not in LOCAL_HOSTS:
+        local = f"{request.url.scheme}://{request.headers.get('host')}"
+        if origin and request.method not in ("GET", "HEAD") and origin != local:
             return JSONResponse({"detail": "拒绝来自其他网站的请求。"}, status_code=403)
         return await call_next(request)
 
@@ -234,6 +236,11 @@ def create_app(home: Path | None = None, dist: Path | None = None) -> FastAPI:
     def import_notes(pid: str, document: dict) -> dict:
         store.project(pid)
         return store.import_notes(pid, document)
+
+    compiler.register(app, studio, store)
+    memory.register(app, studio, store)
+    manuals.register(app, studio, store)
+    svd.register(app, studio, store)
 
     # ---- frontend ----------------------------------------------------------------------------------
 

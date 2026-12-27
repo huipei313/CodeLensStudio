@@ -1,0 +1,63 @@
+.mem-panel {
+  --mem-series: #338ced;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--panel);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.mem-panel nav { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.mem-panel .mem-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.mem-panel .mem-row > button[aria-pressed] { color: var(--soft); padding: 4px 8px; border-radius: 4px; }
+.mem-panel .mem-row > button[aria-pressed]:hover { background: var(--hover); }
+.mem-panel .mem-row > button[aria-pressed='true'] { background: var(--selected); color: var(--text); }
+.mem-panel .mem-page { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
+.mem-page > * + *, .mem-page section, .mem-notes { margin-top: 12px; }
+.mem-panel .mem-page > [aria-busy='true'] { opacity: 0.6; }
+.mem-panel h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.mem-panel .mem-summary { padding: 8px; border-radius: 4px; background: var(--selected); }
+.mem-panel .mem-upload { position: relative; cursor: pointer; }
+.mem-panel .mem-upload:focus-within { outline: 2px solid var(--thread); }
+.mem-panel .mem-upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.mem-notes p { margin-top: 6px; line-height: 1.7; }
+.mem-region { margin-top: 10px; }
+.mem-region details { color: var(--soft); font-size: 11.5px; }
+.mem-region summary { cursor: pointer; }
+.mem-panel table { width: 100%; border-collapse: collapse; color: var(--text); margin-top: 5px; }
+.mem-panel th, .mem-panel td { text-align: right; padding: 5px 4px; border-bottom: 1px solid var(--line); }
+.mem-panel th { color: var(--soft); font-weight: 400; white-space: nowrap; }
+.mem-panel th:first-child, .mem-panel td:first-child { text-align: left; padding-left: 0; }
+.mem-panel td:last-child { white-space: nowrap; }
+.mem-panel .mem-rank th:nth-child(2) { width: 34%; text-align: left; }
+.mem-panel .mem-rank td:last-child { width: 1%; }
+.mem-panel td small { display: block; }
+.mem-bar { position: relative; display: flex; align-items: center; height: 24px; }
+.mem-track { display: block; width: 100%; height: 6px; background: #233344; }
+.mem-track > span { display: block; height: 100%; background: var(--mem-series); border-radius: 0 4px 4px 0; }
+.mem-bar [role='tooltip'] {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 95%;
+  width: max-content;
+  max-width: 212px;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  text-align: left;
+}
+.mem-bar:is(:hover, :focus) [role='tooltip'] { display: block; }
+.mem-bar:is(:hover, :focus) .mem-track > span { filter: brightness(1.15); }
+.mem-panel .mem-bits { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px; }
+.mem-panel .mem-bits button { background: var(--raised); text-align: center; padding: 4px 0; font: 13px var(--mono); }
+.mem-panel .mem-bits button:hover { background: var(--selected); }
+.mem-panel .mem-bits small { display: block; color: var(--soft); font-size: 10px; }
+@media (forced-colors: active), print {
+  .mem-track > span { forced-color-adjust: none; background: repeating-linear-gradient(45deg, currentColor 0 1px, transparent 1px 3px); }
+}

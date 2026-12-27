@@ -264,6 +264,19 @@ export interface Note {
   updated: number;
 }
 
+export type SourceSelection = { text: string; start: number; end: number };
+export type PageRect = [number, number, number, number];
+
+export interface Anchor {
+  id: string;
+  manual: string;
+  page: number;
+  rect: PageRect | null;
+  excerpt: string;
+  file: string;
+  line: number;
+}
+
 export interface Listing {
   path: string;
   parent: string | null;

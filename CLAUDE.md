@@ -1,7 +1,7 @@
 # CodeLens Studio 项目规范
 
-面向嵌入式与系统代码的深度学习软件。分三期推进：M1 确定性静态引擎，M2 接入 PDF.js 手册联读，M3 待定。
-当前阶段：**M1**。M1 不依赖任何 AI Key。
+面向嵌入式与系统代码的深度学习软件。M1 提供确定性静态引擎，M2 加入寄存器、汇编、内存剖析和 PDF 手册联读，M3 待定。
+当前阶段为 **M2**，不依赖任何 AI Key。
 
 ## 红线（不可违反）
 
@@ -43,6 +43,10 @@ cd frontend; npm run build
 | `codelens/slicer.py` | 执行切片 |
 | `codelens/audit.py` | 中断安全审计 |
 | `codelens/store.py` | SQLite 与笔记 JSON |
+| `codelens/svd.py`、`svd_parser.py` | SVD 索引、离线缓存、继承与数组解析 |
+| `codelens/compiler.py` | 工具链探测、片段编译与反汇编行号 |
+| `codelens/memory.py`、`memory_tools.py` | MAP、ELF、结构体布局与位级转换 |
+| `codelens/manuals.py` | 手册副本、PyMuPDF 页索引与 SQLite 锚点 |
 | `codelens/gitclone.py` | GitHub 地址解析、浅克隆、超时与重试 |
 | `codelens/workspace.py` | 导入任务、项目加载、缓存复用、多进程解析 |
 | `codelens/views.py` | 把分析结果整理成接口返回的数据 |

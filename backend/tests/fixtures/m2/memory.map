@@ -1,0 +1,33 @@
+Discarded input sections
+ .text.unused   0x00000000    0x80 build/unused.o
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+FLASH            0x00010000         0x00000080         xr
+RAM              0x00020000         0x00000040         rw
+CCMRAM           0x00030000         0x00000040         rw
+*default*        0x00000000         0xffffffff
+
+Linker script and memory map
+
+.text            0x00010000         0x40
+ *(.text*)
+ .text.scale     0x00010000         0x10 build/signal.o
+                 0x00010000              scale
+ .text.sample
+                 0x00010010         0x20 build/reader.o
+                 0x00010010              sample
+ .text           0x00010030          0xc libio.a(bus.o)
+                 0x00010030              read8
+                 0x00010034              read16
+ *fill*          0x0001003c          0x4
+.data            0x00020000          0x4 load address 0x00010040
+ .data.factor    0x00020000          0x4 build/signal.o
+.bss             0x00020004         0x10 load address 0x00010044
+ .bss.reading    0x00020004         0x10 build/reader.o
+.ccmram
+                 0x00030000         0x10
+ .ccmram         0x00030000         0x10 build/reader.o
+.debug_info      0x00000000         0x80
+ .debug_info     0x00000000         0x80 build/reader.o

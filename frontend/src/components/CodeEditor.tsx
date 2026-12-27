@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type InlineCall, openKey } from '../inline';
 import { editorLanguage, FONT_FAMILY, FONT_SIZE, LINE_HEIGHT, monaco, THEME } from '../monaco';
-import type { FileView, Finding, Note, Place } from '../types';
+import type { Anchor, FileView, Finding, Note, Place, SourceSelection } from '../types';
 import { type CodeSource, InlineCallee } from './InlineCallee';
 import { ZonePortal } from './ZonePortal';
 
@@ -14,17 +14,25 @@ interface Props {
   source: CodeSource;
   notes: Note[];
   findings: Finding[];
+  anchors: Anchor[];
+  highlights: number[];
+  onAnchor: (id: string) => void;
+  onInspect: (text: string, column: number) => void;
+  onSelection: (selection: SourceSelection | null) => void;
   onCursor: (line: number) => void;
   onDefinition: (word: string, line: number) => void;
 }
 
-export function CodeEditor({ view, place, calls, scope, source, notes, findings, onCursor, onDefinition }: Props) {
+export function CodeEditor({
+  view, place, calls, scope, source, notes, findings, anchors, highlights,
+  onCursor, onDefinition, onAnchor, onInspect, onSelection,
+}: Props) {
   const container = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [shown, setShown] = useState<FileView | null>(null);
   const [openByScope, setOpenByScope] = useState<Record<string, string[]>>({});
   const decorations = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
-  const handlers = useRef({ onCursor, onDefinition, toggleLine: (_line: number) => {} });
+  const handlers = useRef({ onCursor, onDefinition, onAnchor, onInspect, onSelection, toggleLine: (_line: number) => {} });
 
   const open = openByScope[scope] ?? [];
   const byLine = useMemo(() => {
@@ -46,6 +54,9 @@ export function CodeEditor({ view, place, calls, scope, source, notes, findings,
   handlers.current = {
     onCursor,
     onDefinition,
+    onAnchor,
+    onInspect,
+    onSelection,
     toggleLine: (line) => {
       const here = byLine.get(line);
       if (here) toggle(here.map((call) => openKey(call, line)));
@@ -80,11 +91,37 @@ export function CodeEditor({ view, place, calls, scope, source, notes, findings,
     });
     decorations.current = created.createDecorationsCollection();
     created.onDidChangeCursorPosition((event) => handlers.current.onCursor(event.position.lineNumber));
+    created.onDidChangeCursorSelection(({ selection, source }) => {
+      const model = created.getModel();
+      if (!model) return;
+      handlers.current.onSelection(selection.isEmpty() ? null : {
+        text: model.getValueInRange(selection), start: selection.startLineNumber,
+        end: selection.endLineNumber - Number(selection.endColumn === 1),
+      });
+      if (source === 'keyboard' && !selection.isEmpty() && selection.startLineNumber === selection.endLineNumber) {
+        handlers.current.onInspect(model.getLineContent(selection.startLineNumber), selection.startColumn);
+      }
+    });
+    created.onMouseUp(({ target, event }) => {
+      const model = created.getModel();
+      const selection = created.getSelection();
+      if (!model || !target.position || event.ctrlKey || event.metaKey ||
+          target.type !== monaco.editor.MouseTargetType.CONTENT_TEXT ||
+          target.element?.closest('.manual-link, .call-toggle') ||
+          selection?.isEmpty() === false && selection.startLineNumber !== selection.endLineNumber) return;
+      const position = selection && !selection.isEmpty() ? selection.getStartPosition() : target.position;
+      handlers.current.onInspect(model.getLineContent(position.lineNumber), position.column);
+    });
     created.onMouseDown((event) => {
       const line = event.target.position?.lineNumber;
       if (!line) return;
       const element = event.target.element;
-      if (
+      const link = element?.closest('.manual-link');
+      const id = link?.className.match(/manual-id-([a-f0-9]+)/)?.[1];
+      if (id) {
+        event.event.preventDefault();
+        handlers.current.onAnchor(id);
+      } else if (
         event.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ||
         element?.classList.contains('call-toggle')
       ) {
@@ -105,6 +142,7 @@ export function CodeEditor({ view, place, calls, scope, source, notes, findings,
   useEffect(() => {
     if (!editor) return;
     const previous = editor.getModel();
+    handlers.current.onSelection(null);
     editor.setModel(monaco.editor.createModel(view.text, editorLanguage(view.language)));
     previous?.dispose();
     setShown(view);
@@ -177,8 +215,19 @@ export function CodeEditor({ view, place, calls, scope, source, notes, findings,
         overviewRuler: { color: '#7cc08a', position: monaco.editor.OverviewRulerLane.Left },
       });
     }
+    for (const line of highlights) add(line, line, { isWholeLine: true, className: 'asm-mark' });
+    for (const anchor of anchors) {
+      add(anchor.line, anchor.line, {
+        after: {
+          content: `  手册 · p.${anchor.page} `,
+          inlineClassName: `manual-link manual-id-${anchor.id}`,
+          cursorStops: monaco.editor.InjectedTextCursorStops.None,
+        },
+        showIfCollapsed: true,
+      });
+    }
     decorations.current?.set(items);
-  }, [editor, shown, view, place, byLine, open, notes, findings]);
+  }, [editor, shown, view, place, byLine, open, notes, findings, highlights, anchors]);
 
   return (
     <div className="editor" ref={container}>

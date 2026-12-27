@@ -1,1 +1,3 @@
 tests/fixtures/rtos/App/sensor.c -text
+*.pdf binary
+*.elf binary

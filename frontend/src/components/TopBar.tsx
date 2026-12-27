@@ -45,7 +45,7 @@ export function TopBar(props: Props) {
         </button>
       )}
       <span className="grow" />
-      {overview && <SearchBox pid={overview.project.id} input={searchInput} onHit={onHit} />}
+      {overview && <SearchBox key={overview.project.id} pid={overview.project.id} input={searchInput} onHit={onHit} />}
     </header>
   );
 }

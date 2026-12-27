@@ -23,7 +23,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, init);
@@ -39,7 +39,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
-function send<T>(method: string, url: string, body?: unknown): Promise<T> {
+export function send<T>(method: string, url: string, body?: unknown): Promise<T> {
   return request<T>(url, {
     method,
     headers: { 'Content-Type': 'application/json' },

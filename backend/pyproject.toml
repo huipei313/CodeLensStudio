@@ -1,6 +1,6 @@
 [project]
 name = "codelens-studio"
-version = "0.1.0"
+version = "0.2.0"
 description = "CodeLens Studio backend: deterministic static analysis for embedded and systems code"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -10,14 +10,22 @@ dependencies = [
     "tree-sitter-c>=0.23",
     "tree-sitter-cpp>=0.23",
     "tree-sitter-python>=0.23",
+    "pymupdf==2.3",
+    "httpx>=0.27",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.27",
     "pytest>=8.3",
     "ruff>=0.8",
 ]
+
+# Only the native PDF text and geometry APIs are used. Layout/LLM analysis needs a separate ML stack.
+[[tool.uv.dependency-metadata]]
+name = "pymupdf"
+version = "2.3"
+requires-python = ">=3.11"
+requires-dist = []
 
 [build-system]
 requires = ["hatchling"]
