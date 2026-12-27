@@ -143,7 +143,7 @@ function Storage({ system }: { system: SystemInfo | null }) {
         <div className="setting">
           <span className="grow wrap">
             数据目录
-            <span className="sub mono">{system.home}</span>
+            <span className="sub mono selectable">{system.home}</span>
           </span>
           {system.can_reveal && (
             <button type="button" className="button" onClick={() => api.revealHome().catch((e: Error) => setError(e.message))}>

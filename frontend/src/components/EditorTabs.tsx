@@ -7,13 +7,14 @@ import { contextMenu, copyText, type MenuItem } from './Overlays';
 interface Props {
   tabs: OpenTab[];
   active: string | null;
+  onOverview: () => void;
   onOpen: (path: string) => void;
   onPin: (path: string) => void;
   onClose: (paths: string[]) => void;
   onReveal?: (path: string) => void;
 }
 
-export function EditorTabs({ tabs, active, onOpen, onPin, onClose, onReveal }: Props) {
+export function EditorTabs({ tabs, active, onOverview, onOpen, onPin, onClose, onReveal }: Props) {
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -24,7 +25,6 @@ export function EditorTabs({ tabs, active, onOpen, onPin, onClose, onReveal }: P
     return seen;
   }, [tabs]);
 
-  if (tabs.length === 0) return null;
   const items = (path: string): (MenuItem | null)[] => {
     const all = tabs.map((tab) => tab.path);
     const right = all.slice(all.indexOf(path) + 1);
@@ -49,6 +49,12 @@ export function EditorTabs({ tabs, active, onOpen, onPin, onClose, onReveal }: P
         if (strip.current && event.deltaY) strip.current.scrollLeft += event.deltaY;
       }}
     >
+      <div className={`editor-tab overview-tab${active === null ? ' active' : ''}`} title="工程概览">
+        <button type="button" role="tab" aria-selected={active === null} onClick={onOverview}>
+          <Icon name="slice" size={13} />
+          概览
+        </button>
+      </div>
       {tabs.map(({ path, pinned }) => (
         <div
           key={path}

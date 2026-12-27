@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { request, send } from '../api';
 import '../memory.css';
 
@@ -62,7 +62,7 @@ function Bar({ value, total, label }: { value: number; total: number; label: str
 function Breakdown({ report }: { report: Report }) {
   const [group, setGroup] = useState<'modules' | 'functions'>('modules');
   const [limit, setLimit] = useState(10);
-  const maxUsed = Math.max(...report.regions.map((r) => r.used));
+  const maxUsed = Math.max(0, ...report.regions.map((r) => r.used));
   const ranked = report[group].slice(0, limit);
   const { totals } = report;
   return (
@@ -148,6 +148,13 @@ function ImportMemory({ url }: { url: string }) {
   const [file, setFile] = useState<{ name: string; data: Report } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const load = async (image: File) => {
     setBusy(true);
     setError('');
@@ -155,11 +162,11 @@ function ImportMemory({ url }: { url: string }) {
       const data = await request<Report>(url, {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: image,
       });
-      setFile({ name: image.name, data });
+      if (mounted.current) setFile({ name: image.name, data });
     } catch (reason) {
-      setError((reason as Error).message);
+      if (mounted.current) setError((reason as Error).message);
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   };
   return (

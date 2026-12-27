@@ -29,9 +29,16 @@ _RUNTIME_MAJOR = 120  # older engines lack features the interface uses
 _NET_462 = 394802
 
 _SPLASH = """<!doctype html><meta charset="utf-8"><style>
-html{{height:100%;background:{back};color:{text};font:14px 'Segoe UI','Microsoft YaHei UI',sans-serif}}
-body{{height:100%;margin:0;display:grid;place-content:center;justify-items:center;gap:14px}}
-</style><img src="data:image/x-icon;base64,{icon}" width="56" height="56" alt=""><p>{message}</p>"""
+*{{box-sizing:border-box}}
+html,body{{height:100%;margin:0;background:{back};color:{text};font:13px 'Segoe UI Variable Text','Segoe UI','Microsoft YaHei UI',sans-serif;user-select:none;-webkit-user-select:none;cursor:default;overflow:hidden}}
+body{{display:grid;place-content:center}}
+.card{{display:grid;justify-items:center;gap:12px;width:280px;padding:28px 24px 24px;border:1px solid #8884;border-radius:6px;background:rgba(128,128,128,0.06)}}
+strong{{font-size:15px;font-weight:600;letter-spacing:0.01em}}
+p{{margin:0;font-size:12px;opacity:0.72}}
+.bar{{position:relative;width:100%;height:3px;border-radius:2px;background:rgba(128,128,128,0.2);overflow:hidden;margin-top:4px}}
+.bar::after{{content:'';position:absolute;inset:0 auto 0 0;width:40%;border-radius:2px;background:#4a86ad;animation:slide 1.2s ease-in-out infinite}}
+@keyframes slide{{0%{{transform:translateX(-110%)}}100%{{transform:translateX(260%)}}}}
+</style><div class="card"><img src="data:image/x-icon;base64,{icon}" width="48" height="48" alt=""><strong>CodeLens Studio</strong><p>{message}</p><div class="bar"></div></div>"""
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +98,7 @@ class DesktopWindow:
         self._window = None
         self.broken = False
         self._crashed = -60.0
-        self._look = {"dark": True, "back": "#171b1e", "text": "#d3dade", "zoom": 1.0}
+        self._look = {"dark": True, "back": "#14181c", "text": "#d5dce2", "zoom": 1.0}
         self._bounds: dict = {}
         try:
             saved = json.loads(self._file.read_text(encoding="utf-8"))
@@ -180,8 +187,19 @@ class DesktopWindow:
             self._window.native.Close()
             return
         form, core = self._window.native, sender.CoreWebView2
-        core.Settings.AreDefaultContextMenusEnabled = True
-        core.Settings.IsZoomControlEnabled = False
+        settings = core.Settings
+        settings.AreDefaultContextMenusEnabled = True
+        settings.IsZoomControlEnabled = False
+        for name, value in (
+            ("IsStatusBarEnabled", False),
+            ("AreDefaultScriptDialogsEnabled", False),
+            ("IsGeneralAutofillEnabled", False),
+            ("IsPasswordAutosaveEnabled", False),
+            ("IsPinchZoomEnabled", False),
+            ("IsSwipeNavigationEnabled", False),
+        ):
+            if hasattr(settings, name):
+                setattr(settings, name, value)
         core.ContextMenuRequested += self._context_menu
         core.ProcessFailed += self._process_failed
 

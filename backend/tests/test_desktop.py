@@ -526,3 +526,51 @@ def test_abandoned_clones_are_removed(tmp_path):
         os.utime(folder, (0, 0))
     gitclone.remove_abandoned(tmp_path)
     assert not old.exists() and recent.exists() and project.exists()
+
+
+def test_webview_ready_disables_browser_ui_leakages(tmp_path):
+    window = desktop.DesktopWindow(tmp_path)
+    settings = type(
+        "Settings",
+        (),
+        {
+            "AreDefaultContextMenusEnabled": False,
+            "IsZoomControlEnabled": True,
+            "IsStatusBarEnabled": True,
+            "AreDefaultScriptDialogsEnabled": True,
+            "IsGeneralAutofillEnabled": True,
+            "IsPasswordAutosaveEnabled": True,
+            "IsPinchZoomEnabled": True,
+            "IsSwipeNavigationEnabled": True,
+        },
+    )()
+
+    class FakeEvent:
+        def __iadd__(self, _handler):
+            return self
+
+    core = type(
+        "Core",
+        (),
+        {
+            "Settings": settings,
+            "ContextMenuRequested": FakeEvent(),
+            "ProcessFailed": FakeEvent(),
+            "DocumentTitleChanged": FakeEvent(),
+        },
+    )()
+    sender = type("Sender", (), {"CoreWebView2": core})()
+    args = type("Args", (), {"IsSuccess": True})()
+    native = type("Native", (), {"webview": type("WV", (), {"ZoomFactor": 1.0})()})()
+    window._window = type("Win", (), {"native": native})()
+
+    window._ready(sender, args)
+
+    assert settings.AreDefaultContextMenusEnabled is True
+    assert settings.IsZoomControlEnabled is False
+    assert settings.IsStatusBarEnabled is False
+    assert settings.AreDefaultScriptDialogsEnabled is False
+    assert settings.IsGeneralAutofillEnabled is False
+    assert settings.IsPasswordAutosaveEnabled is False
+    assert settings.IsPinchZoomEnabled is False
+    assert settings.IsSwipeNavigationEnabled is False

@@ -1,5 +1,5 @@
 import { type ChangeEvent, useState } from 'react';
-import { api } from '../api';
+import { api, download } from '../api';
 import { baseName } from '../labels';
 import type { Note, Place } from '../types';
 import { Icon } from './Icon';
@@ -153,10 +153,10 @@ export function NotesSection({ pid, notes, target, go, onChange, onError }: Prop
           载入 JSON
           <input type="file" accept="application/json,.json" onChange={(event) => void load(event)} />
         </label>
-        <a className="text-button" href={api.reportUrl(pid)} title="导出笔记、手册锚点与安全审计" download>学习报告</a>
-        <a className="text-button" href={api.exportNotesUrl(pid)} download>
+        <button type="button" className="text-button" onClick={() => download(api.reportUrl(pid))} title="导出笔记、手册锚点与安全审计">学习报告</button>
+        <button type="button" className="text-button" onClick={() => download(api.exportNotesUrl(pid))}>
           导出 JSON
-        </a>
+        </button>
       </div>
       {message && <p className="empty">{message}</p>}
     </section>

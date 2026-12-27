@@ -1,5 +1,5 @@
 import { lazy, type RefObject, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, request } from './api';
+import { api, ApiError, download, request } from './api';
 import { runCommand, useCommands, useShortcuts } from './commands';
 import type { Provider } from './components/AiSettings';
 import { Learning } from './components/Learning';
@@ -88,12 +88,6 @@ interface SliceState {
 const LAST_PROJECT = 'codelens.project';
 const DEFAULT_DEPTH = 6;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const download = (url: string) => {
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = '';
-  link.click();
-};
 
 /** Notices when the service goes away and when it answers again. */
 function useConnection(onReturn: () => void): [Connection, () => void] {
@@ -267,7 +261,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       const style = getComputedStyle(document.documentElement);
       const dark = document.documentElement.dataset.theme !== 'light';
       const colour = (name: string) => style.getPropertyValue(name).trim();
-      api.windowLook({ dark, back: colour('--panel'), text: colour('--soft'), zoom: getPrefs().zoom }).catch(() => undefined);
+      api.windowLook({
+        dark,
+        back: colour('--chrome') || colour('--panel'),
+        text: colour('--text'),
+        zoom: getPrefs().zoom,
+      }).catch(() => undefined);
     };
     send();
     const themes = new MutationObserver(send);
@@ -416,8 +415,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   if (connection === 'stopped') {
     return (
       <main className="access">
-        <div className="stopped">
-          <h1><img src="/icon.svg" alt="" width={24} />CodeLens Studio 已退出</h1>
+        <div className="access-card stopped">
+          <h1><img src="/icon.svg" alt="" width={24} height={24} />CodeLens Studio 已退出</h1>
           <p className="muted">可以关闭这个窗口。再次启动后会回到刚才的阅读位置。</p>
         </div>
       </main>
@@ -429,13 +428,37 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         overview={loaded?.overview ?? null}
         projects={projects}
         busy={busy}
+        native={native}
         onSwitch={(target) => void open(target)}
         onRemove={(target) => void remove(target)}
         onLogout={onLogout}
       />
-      {job ? (
-        <Progress job={job} onDismiss={() => setJob(null)} />
-      ) : loaded ? (
+      {job || !loaded ? (
+        <main className="workspace">
+          <nav className="activity" aria-label="视图">
+            {(Object.keys(views) as View[]).map((id) => (
+              <button type="button" key={id} disabled title={`${views[id].title}（打开工程后可用）`}>
+                <Icon name={views[id].icon} size={18} />
+                {views[id].label}
+              </button>
+            ))}
+            <span className="grow" />
+            <button type="button" title="设置（Ctrl+,）" onClick={() => runCommand('app.settings')}>
+              <Icon name="settings" size={18} />
+              设置
+            </button>
+          </nav>
+          {job ? (
+            <Progress job={job} onDismiss={() => setJob(null)} />
+          ) : (
+            <Welcome
+              projects={projects}
+              onOpen={(target) => void open(target)}
+              onRemove={(target) => void remove(target)}
+            />
+          )}
+        </main>
+      ) : (
         <Workspace
           key={`${loaded.overview.project.id}-${loaded.overview.project.opened_at}`}
           loaded={loaded}
@@ -448,12 +471,6 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           onNoise={saveNoise}
           onEditRules={() => setDialog('noise')}
           onError={report}
-        />
-      ) : (
-        <Welcome
-          projects={projects}
-          onOpen={(target) => void open(target)}
-          onRemove={(target) => void remove(target)}
         />
       )}
       {(job || !loaded) && (
@@ -1199,6 +1216,7 @@ function Workspace({
         <EditorTabs
           tabs={tabs}
           active={path ?? null}
+          onOverview={() => setSpot(null)}
           onOpen={(file) => void revisit(file)}
           onPin={pin}
           onClose={closeTabs}
@@ -1284,7 +1302,12 @@ function Workspace({
             </ErrorBoundary>
           </>
         ) : (
-          <Summary overview={overview} onView={reveal} />
+          <Summary
+            overview={overview}
+            onView={reveal}
+            onSearch={() => reveal('search')}
+            onOpenSlice={(entry) => void openSlice(entry.id, entry.name)}
+          />
         )}
       </section>
       {inspector && <Splitter label="右侧栏宽度" width={inContext ? rightWidth : toolWidth} direction={-1}

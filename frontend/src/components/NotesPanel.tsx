@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { api } from '../api';
+import { api, download } from '../api';
 import { formatAge } from '../labels';
 import type { Note, Place } from '../types';
 
@@ -28,7 +28,7 @@ export function NotesPanel({ pid, notes, onOpen }: Props) {
     <>
       <div className="notes-tools">
         <input value={filter} placeholder="筛选笔记" aria-label="筛选笔记" onChange={(e) => setFilter(e.target.value)} />
-        <a className="button" href={api.reportUrl(pid)} download title="导出笔记、手册锚点与安全审计">导出报告</a>
+        <button type="button" className="button" onClick={() => download(api.reportUrl(pid))} title="导出笔记、手册锚点与安全审计">导出报告</button>
       </div>
       <div className="scroll">
         {groups.length === 0 && <p className="empty">没有匹配的笔记。</p>}

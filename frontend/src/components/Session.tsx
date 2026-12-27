@@ -30,13 +30,13 @@ export function Session({ children }: { children: (logout?: () => void) => React
     </>;
   }
   return <main className="access">
-    <form onSubmit={(event) => {
+    <form className="access-card" onSubmit={(event) => {
       event.preventDefault();
       const field = event.currentTarget.elements.namedItem('token') as HTMLInputElement;
       void update(send('POST', '/api/session', { token: field.value }));
       field.value = '';
     }}>
-      <h1><img src="/icon.svg" alt="" width={24} />CodeLens Studio</h1>
+      <h1><img src="/icon.svg" alt="" width={24} height={24} />CodeLens Studio</h1>
       {status && <>
         <label htmlFor="token">输入启动服务时设置的访问令牌</label>
         <input type="password" id="token" name="token" autoFocus required autoComplete="off" maxLength={512} />

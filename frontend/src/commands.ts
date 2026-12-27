@@ -58,12 +58,31 @@ export const keyLabel = (keys: string) =>
     .map((part) => LABEL[part] ?? part)
     .join('+');
 
+const BLOCKED_BROWSER_KEYS = new Set([
+  'F5',
+  'F3',
+  'F7',
+  'Ctrl+R',
+  'Ctrl+Shift+R',
+  'Ctrl+S',
+  'Ctrl+U',
+  'Ctrl+P',
+  'Ctrl+F',
+  'Ctrl+G',
+]);
+
 function handle(event: KeyboardEvent) {
   if (event.isComposing) return;
   const keys = chord(event);
-  const command = allCommands().findLast((item) => item.keys?.includes(keys));
-  if (!command) return;
   const target = event.target instanceof Element ? event.target : document.body;
+  const command = allCommands().findLast((item) => item.keys?.includes(keys));
+  const dialogOpen = Boolean(document.querySelector('dialog[open]'));
+  if (!command) {
+    if (BLOCKED_BROWSER_KEYS.has(keys) && !(keys === 'Ctrl+F' && target.closest('.monaco-editor') && !dialogOpen)) {
+      event.preventDefault();
+    }
+    return;
+  }
   // The search box of the editor has its own switches on Alt and a letter.
   if (/^Alt\+[A-Z]$/.test(keys) && target.closest('.find-widget')) return;
   const modified = /^(Ctrl|Alt|Shift\+F\d|F\d)/.test(keys);
@@ -72,7 +91,7 @@ function handle(event: KeyboardEvent) {
   // Browser defaults such as closing or reloading the window stay blocked even when the command cannot run.
   event.preventDefault();
   event.stopPropagation();
-  if (command.enabled !== false && !document.querySelector('dialog[open]')) command.run();
+  if (command.enabled !== false && !dialogOpen) command.run();
 }
 
 export function useShortcuts() {

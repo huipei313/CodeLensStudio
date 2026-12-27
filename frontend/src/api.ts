@@ -46,6 +46,13 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
+export function download(url: string) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = '';
+  link.click();
+}
+
 export function send<T>(method: string, url: string, body?: unknown): Promise<T> {
   return request<T>(url, {
     method,

@@ -2,9 +2,9 @@
 .provider > label.check { display: flex; gap: 8px; align-items: center; }
 .provider :is(input, select) { min-width: 0; }
 .provider .sub { margin-top: -7px; }
-.access { display: grid; place-items: center; height: 100%; padding: 16px; overflow: auto; }
-.access form { display: grid; gap: 14px; width: min(380px, 100%); }
-.access h1 { display: flex; gap: 10px; font-size: 18px; margin-bottom: 12px; }
+.access { display: grid; place-items: center; height: 100%; padding: 16px; overflow: auto; background: var(--bg); }
+.access form { display: grid; gap: 14px; width: min(390px, 100%); }
+.access h1 { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; margin-bottom: 4px; }
 .access .button { justify-self: start; }
 .logout { white-space: nowrap; }
 .breadcrumb .link, .breadcrumb > span:not(.muted, .grow, .separator, .stale) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

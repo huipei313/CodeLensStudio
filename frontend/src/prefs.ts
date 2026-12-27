@@ -38,13 +38,33 @@ function clean(raw: Partial<Prefs> | null): Prefs {
   };
 }
 
+const systemLight = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: light)') : null;
+
 let current = clean(read<Prefs>(KEY));
 const listeners = new Set<() => void>();
 
 export const getPrefs = () => current;
 
+export function isLightTheme(prefs: Prefs = current): boolean {
+  return prefs.theme === 'light' || (prefs.theme === 'system' && Boolean(systemLight?.matches));
+}
+
+export function syncAppearance(): void {
+  if (typeof document === 'undefined') return;
+  const light = isLightTheme(current);
+  const root = document.documentElement;
+  root.dataset.theme = light ? 'light' : 'dark';
+  root.style.setProperty('--code-size', `${current.fontSize}px`);
+  root.style.setProperty('--code-line', `${Math.round(current.fontSize * 1.54)}px`);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#dfe5ea' : '#14181c');
+}
+
+syncAppearance();
+systemLight?.addEventListener('change', syncAppearance);
+
 export function setPrefs(patch: Partial<Prefs>) {
   current = clean({ ...current, ...patch });
+  syncAppearance();
   try {
     localStorage.setItem(KEY, JSON.stringify(current));
   } catch {

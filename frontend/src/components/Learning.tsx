@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { api, send } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { api, download, send } from '../api';
 import type { Note, Place, SliceNode } from '../types';
 import type { Provider } from './AiSettings';
 
@@ -36,7 +36,7 @@ export function Learning(props: Props) {
     <header>
       <h2>切片精读</h2>
       <span className="grow" />
-      <a className="link" href={api.reportUrl(pid)} download title="导出项目笔记、手册锚点和审计发现">导出 Markdown 报告</a>
+      <button type="button" className="text-button" onClick={() => download(api.reportUrl(pid))} title="导出项目笔记、手册锚点和审计发现">导出 Markdown 报告</button>
     </header>
     {!provider?.ready && <div className="lesson-intro">
       <h3>离线读码可正常使用</h3>
@@ -73,22 +73,32 @@ function Lesson({ pid, spec, provider, cursor, steps, onMask, go, onNotes }: Pro
   const result = response?.result;
   const target = cursor && steps.some((s) => s.file === cursor.file && s.start <= cursor.line && cursor.line <= s.end) ? cursor : null;
   const choice = target ? `${changes[change]} · ${location(target)}` : '';
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const attempt = async (work: () => Promise<void>) => {
     setWaiting(true);
     setError('');
-    try { await work(); } catch (reason) { setError((reason as Error).message); }
-    finally { setWaiting(false); }
+    try { await work(); } catch (reason) { if (mounted.current) setError((reason as Error).message); }
+    finally { if (mounted.current) setWaiting(false); }
   };
   const generate = () => void attempt(async () => {
     const next = await send<Response>('POST', url, { slice: spec, mode, endpoint: provider.base_url,
       ...(mode === 'why' && { target, change }) });
+    if (!mounted.current) return;
     if (mode === 'why') setQuestion(choice);
-    setResults({ ...results, [mode]: next });
+    setResults((old) => ({ ...old, [mode]: next }));
   });
   const save = (id: string, text: string) => void attempt(async () => {
     await api.addNote(pid, { file: root.file!, line: root.start, function: root.qualname,
       text: [`切片精读 · ${modes[mode]}（AI 辅助）`, text].join('\n') });
-    onNotes(await api.notes(pid));
+    const latest = await api.notes(pid);
+    if (!mounted.current) return;
+    onNotes(latest);
     setSaved((old) => [...old, id]);
   });
   const cite = (ref: Ref, index: number) => <button type="button" key={index} className="link mono" onClick={() => go(ref)}>
@@ -120,7 +130,7 @@ function Lesson({ pid, spec, provider, cursor, steps, onMask, go, onNotes }: Pro
       </button>
     </div>}
     {error && <p className="error-text" role="alert">{error}</p>}
-    {response && <div className="lesson-result">
+    {response && <div className="lesson-result selectable">
       <p className="sub">{response.cached ? '本机缓存' : 'AI 生成'} · 已校验源码位置，结论仍需核实</p>
       {'sections' in response.result ? <>
         {mode === 'why' && <h3>{question}</h3>}

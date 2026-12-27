@@ -9,19 +9,20 @@ interface Props {
   overview: Overview | null;
   projects: Project[];
   busy: boolean;
+  native?: boolean;
   onSwitch: (project: Project) => void;
   onRemove: (project: Project) => void;
   onLogout?: () => void;
 }
 
-export function TopBar({ overview, projects, busy, onSwitch, onRemove, onLogout }: Props) {
+export function TopBar({ overview, projects, busy, native, onSwitch, onRemove, onLogout }: Props) {
   return (
     <header className="topbar">
-      <img className="brand" src="/icon.svg" alt="CodeLens Studio" width={20} height={20} />
+      {!native && <img className="brand" src="/icon.svg" alt="CodeLens Studio" width={18} height={18} />}
       <MenuBar />
       <button type="button" className="search-button" onClick={() => runCommand('go.anything')}>
-        <Icon name="search" size={14} />
-        <span className="clip grow">{overview ? '搜索文件、函数、变量' : '搜索命令'}</span>
+        <Icon name="search" size={13} />
+        <span className="clip grow">{overview ? '搜索文件、函数、变量…' : '搜索命令…'}</span>
         <kbd>Ctrl+P</kbd>
       </button>
       <ProjectMenu overview={overview} projects={projects} busy={busy} onSwitch={onSwitch} onRemove={onRemove} />
@@ -39,11 +40,14 @@ function ProjectMenu({ overview, projects, busy, onSwitch, onRemove }: MenuProps
     if (!open) return;
     const outside = (event: MouseEvent) => !element.current?.contains(event.target as Node) && setOpen(false);
     const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    const onBlur = () => setOpen(false);
     window.addEventListener('mousedown', outside);
     window.addEventListener('keydown', escape);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('mousedown', outside);
       window.removeEventListener('keydown', escape);
+      window.removeEventListener('blur', onBlur);
     };
   }, [open]);
   const leave = (action: () => void) => () => {

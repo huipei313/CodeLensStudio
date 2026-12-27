@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { request, send } from '../api';
 import '../registers.css';
 
@@ -213,6 +213,15 @@ export function Registers({pid, token, tokenVersion, onPeripherals}: Props) {
   const [busy, setBusy] = useState('正在读取设备…');
   const [revision, setRevision] = useState(0);
   const [missing, setMissing] = useState('');
+  const requestSeq = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      requestSeq.current += 1;
+    };
+  }, []);
   const peripheral = device?.peripherals[peripheralIndex];
   const register = peripheral?.registers[registerIndex];
 
@@ -251,19 +260,22 @@ export function Registers({pid, token, tokenVersion, onPeripherals}: Props) {
     setMissing(key && j < 0 ? `未找到 ${path.join('.')}，请在 ${name} 中选择寄存器。` : '');
   }, [token, tokenVersion, device]);
 
-  const run = async (message: string, work: () => Promise<void>) => {
+  const run = async (message: string, work: (isCurrent: () => boolean) => Promise<void>) => {
+    const seq = ++requestSeq.current;
+    const isCurrent = () => mounted.current && seq === requestSeq.current;
     setBusy(message);
     setError('');
     try {
-      await work();
+      await work(isCurrent);
     } catch (reason) {
-      setError((reason as Error).message);
+      if (isCurrent()) setError((reason as Error).message);
     } finally {
-      setBusy('');
+      if (isCurrent()) setBusy('');
     }
   };
-  const activate = (source: () => Promise<Device>) => run('正在载入 SVD…', async () => {
+  const activate = (source: () => Promise<Device>) => run('正在载入 SVD…', async (isCurrent) => {
     const data = await source();
+    if (!isCurrent()) return;
     setPeripheralIndex(0);
     setRegisterIndex(0);
     setMissing('');
@@ -271,8 +283,9 @@ export function Registers({pid, token, tokenVersion, onPeripherals}: Props) {
     setRevision((previous) => previous + 1);
     setIndex(null);
   });
-  const search = (refresh: boolean) => run('正在查询索引…', async () => {
-    setIndex(await request<Index>(`${url}/index?q=${encodeURIComponent(query.trim())}&refresh=${refresh}`));
+  const search = (refresh: boolean) => run('正在查询索引…', async (isCurrent) => {
+    const data = await request<Index>(`${url}/index?q=${encodeURIComponent(query.trim())}&refresh=${refresh}`);
+    if (isCurrent()) setIndex(data);
   });
   return (
     <div className="svd">

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { request, send } from '../api';
+import { request } from '../api';
 import { baseName } from '../labels';
 import type { FileView, SourceSelection } from '../types';
 import '../assembly.css';
@@ -58,6 +58,8 @@ export function Assembly({ pid, file, cursor, selection, onLine, onHighlight }: 
   const [showBaseline, setShowBaseline] = useState(false);
   const [draftLine, setDraftLine] = useState(1);
   const listing = useRef<HTMLDivElement>(null);
+  const compileAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => compileAbort.current?.abort(), []);
   const base = `/api/projects/${pid}`;
   useEffect(() => {
     const controller = new AbortController();
@@ -111,24 +113,36 @@ export function Assembly({ pid, file, cursor, selection, onLine, onHighlight }: 
       message: `将把「${label}」的 ${source.length} 个字符发送到公开的 Godbolt 服务。请确认代码可以公开。`,
       action: '发送并编译',
     }))) return;
+    compileAbort.current?.abort();
+    const controller = new AbortController();
+    compileAbort.current = controller;
     setError('');
     setBusy(true);
     const settings = [remote ? remoteId || (language === 'c' ? 'cg132' : 'g132') : compiler, `-${optimization}`];
     if (compiler === 'arm') settings.push(fpu);
     try {
-      const output = await send<Output>('POST', `${base}/assembly`, {
-        source, language, compiler, optimization, fpu: compiler === 'arm' ? fpu : 'soft',
-        remote_id: remote ? remoteId : '', consent: remote,
+      const output = await request<Output>(`${base}/assembly`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          source, language, compiler, optimization, fpu: compiler === 'arm' ? fpu : 'soft',
+          remote_id: remote ? remoteId : '', consent: remote,
+        }),
       });
+      if (controller.signal.aborted) return;
       const first = output.rows.find((row) => row.line)?.line ?? 1;
       setDraftLine(start + first - 1);
       setResult({ ...output, path: custom ? null : unit.path, source: source.split(/\r?\n/), start, remote,
         name: `${label} · ${settings.join(' ')}` });
       setShowBaseline(false);
     } catch (reason) {
-      setError((reason as Error).message);
+      if (!controller.signal.aborted) setError((reason as Error).message);
     } finally {
-      setBusy(false);
+      if (compileAbort.current === controller) {
+        compileAbort.current = null;
+        setBusy(false);
+      }
     }
   };
   const jump = (line: number) => {
