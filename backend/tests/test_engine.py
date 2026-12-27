@@ -240,3 +240,88 @@ def test_functional_modules_view_groups_and_classifies_functions(firmware):
     control = next(fn for fn in by_file["Core/control.c"]["functions"] if fn["name"] == "Control_Step")
     assert control["role"] == "core"
     assert "isr" in control["sides"]
+
+
+def test_java_parsing_call_graph_entries_audit_and_prompt():
+    from codelens import lesson_schema, views
+
+    helper_src = """
+    package com.example.util;
+
+    public class MathUtil {
+        public static int ratio(int total, int count) {
+            return total / count;
+        }
+    }
+    """
+    service_src = """
+    package com.example.app;
+    import com.example.util.MathUtil;
+
+    /** Order workflow service. */
+    public class OrderService implements Runnable {
+        private final MathUtil util = new MathUtil();
+
+        @GetMapping("/orders")
+        public int handleOrder(int amount, int mode) {
+            try {
+                switch (mode) {
+                    case 1: return MathUtil.ratio(amount, mode);
+                    case 2: return 2;
+                }
+            } catch (Exception e) {
+            }
+            return compute(amount);
+        }
+
+        private int compute(int value) {
+            if (value == 0) {
+                return 0;
+            }
+            return 100 / value;
+        }
+
+        @Scheduled(fixedRate = 5000)
+        public void refresh() {
+            this.compute(4);
+        }
+
+        @Override
+        public void run() {
+            this.handleOrder(10, 1);
+        }
+
+        public static void main(String[] args) {
+            new OrderService().handleOrder(10, 1);
+        }
+    }
+    """
+    facts = {
+        "src/com/example/util/MathUtil.java": extract_facts(helper_src, "java"),
+        "src/com/example/app/OrderService.java": extract_facts(service_src, "java"),
+    }
+    graph = ProjectGraph(facts, NoiseClassifier())
+    entries = {graph.functions[e.function_id].name: e.kind for e in graph.entries if e.noise is None}
+    assert entries == {
+        "main": "main",
+        "handleOrder": "command",
+        "refresh": "timer",
+        "run": "task",
+    }
+    handle = graph.functions["src/com/example/app/OrderService.java::OrderService.handleOrder"]
+    targets = {t for e in handle.edges for t in e.targets}
+    assert "src/com/example/util/MathUtil.java::MathUtil.ratio" in targets
+    assert "src/com/example/app/OrderService.java::OrderService.compute" in targets
+
+    mods = views.modules(graph)
+    mod_names = {fn["name"] for m in mods for fn in m["functions"]}
+    assert {"ratio", "compute"} <= mod_names
+    assert "main" not in mod_names
+
+    report = run_audit(graph)
+    rules = {f["rule"] for f in report["findings"] if f["scope"] == "functional"}
+    assert {"empty-catch-block", "switch-missing-default", "unguarded-division"} <= rules
+    assert not any("compute" in f["title"] and f["rule"] == "unguarded-division" for f in report["findings"])
+
+    prompt = lesson_schema.system_prompt({"sources": [{"file": "OrderService.java"}], "registers": []}, "engineering")
+    assert "通用软件" in prompt and "寄存器" not in prompt

@@ -27,6 +27,7 @@ EXTENSION_LANGUAGE = {
     ".ino": "cpp",
     ".py": "python",
     ".pyw": "python",
+    ".java": "java",
     ".s": "asm",
     ".asm": "asm",
 }

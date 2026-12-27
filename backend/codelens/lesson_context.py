@@ -257,16 +257,19 @@ def build_context(workspace: Workspace, store: Store, spec: SliceSpec) -> dict:
     size = 0
     for name, functions in by_file.items():
         text = _verified_text(workspace, name, index)
-        python = functions[0].language == "python"
-        extracted = {} if python else _c_sources(text, functions)
+        lang = functions[0].language
+        python = lang == "python"
+        java = lang == "java"
+        extracted = {} if (python or java) else _c_sources(text, functions)
         for function in functions:
             source_id = source_ids[function.id]
             source = sources[source_id]
-            lines = (
-                _python_source(text, function, graph.files[name]["functions"])
-                if python
-                else extracted.get(function.id)
-            )
+            if python:
+                lines = _python_source(text, function, graph.files[name]["functions"])
+            elif java:
+                lines = text.split("\n")[source["start"] - 1 : source["end"]]
+            else:
+                lines = extracted.get(function.id)
             if not lines or len(lines) != source["end"] - source["start"] + 1:
                 raise CodeLensError("函数范围与源码不一致，请重新分析项目。", 409)
             source["lines"] = lines

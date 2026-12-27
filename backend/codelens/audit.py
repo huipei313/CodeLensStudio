@@ -129,7 +129,7 @@ def _shared_variables(graph: ProjectGraph, isrs: list[Entry], threads: list[Entr
     findings = []
     for variable in graph.variables.values():
         facts = variable.facts
-        if variable.noise is not None or facts["const"] or graph.files[variable.file]["language"] == "python":
+        if variable.noise is not None or facts["const"] or graph.files[variable.file]["language"] in ("python", "java"):
             continue
         if re.search(r"\batomic|_Atomic", facts["type"]):
             continue
@@ -422,6 +422,17 @@ def _functional_checks(graph: ProjectGraph) -> list[dict]:
                         "title": f"switch ({expr}) 缺少 default 兜底分支",
                         "message": f"函数 {function.name} 的 switch 包含 {item['cases']} 个 case 分支，但没有 default 兜底；当状态变量越界、受噪声干扰或新增枚举值时可能静默跳过处理。",
                         "suggestion": "补充 default 分支以进入安全状态、保持受控输出或记录故障日志。",
+                    }
+                )
+            elif kind == "empty_catch":
+                findings.append(
+                    {
+                        **base,
+                        "rule": "empty-catch-block",
+                        "severity": "medium",
+                        "title": "空的 catch 异常块吞没了异常",
+                        "message": f"函数 {function.name} 的 catch 分支没有记录日志、重抛或恢复处理；运行期异常会被静默吞没，导致后续状态不一致且难以排查。",
+                        "suggestion": "至少记录异常上下文或转换为明确错误状态；如确属有意忽略，应显式说明原因。",
                     }
                 )
     return findings

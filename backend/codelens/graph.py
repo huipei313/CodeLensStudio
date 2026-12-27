@@ -67,8 +67,13 @@ REGISTRATIONS = [
     _reg(r"^irq$", "handler", "isr"),
     _reg(r"^signal$", 1, "callback"),
 ]
-_ROUTE_DECORATOR = re.compile(r"\.(?:route|get|post|put|delete|patch|websocket)\(")
+_ROUTE_DECORATOR = re.compile(
+    r"\.(?:route|get|post|put|delete|patch|websocket)\("
+    r"|^(?:Get|Post|Put|Delete|Patch|Request)Mapping\b|^(?:GET|POST|PUT|DELETE|PATCH|Path)\b"
+)
 _COMMAND_DECORATOR = re.compile(r"\b(?:click|typer)\b.*command|\.(?:command|task)\b")
+_JAVA_TIMER_DECORATOR = re.compile(r"^Scheduled\b")
+_JAVA_LISTENER_DECORATOR = re.compile(r"^(?:Event|Kafka|Rabbit|Jms)Listener\b")
 
 KIND_LABEL = {
     "main": "主程序",
@@ -177,6 +182,8 @@ class ProjectGraph:
         self.includes: dict[str, list[dict]] = {}
         self.included_by: dict[str, set[str]] = defaultdict(set)
         self.imports: dict[str, dict[str, tuple[str, str]]] = {}
+        self._java_classes: dict[str, str] = {}
+        self._java_packages: dict[str, list[str]] = defaultdict(list)
         self._basenames: dict[str, list[str]] = defaultdict(list)
         self._closure: dict[str, frozenset[str]] = {}
         self._reach_cache: dict[tuple[str, bool], dict[str, Reach]] = {}
@@ -210,6 +217,12 @@ class ProjectGraph:
                 for name in (record["name"], *record.get("aliases", ())):
                     if name:
                         self.types[name].append((path, record))
+                        if facts["language"] == "java":
+                            pkg = facts.get("package", "")
+                            fqn = f"{pkg}.{name}" if pkg else name
+                            self._java_classes.setdefault(fqn, path)
+            if facts["language"] == "java":
+                self._java_packages[facts.get("package", "")].append(path)
             self.vectors.update(facts.get("vectors", ()))
         for path, facts in self.files.items():
             for record in facts["globals"]:
@@ -236,17 +249,56 @@ class ProjectGraph:
     def _resolve_includes(self) -> None:
         for path, facts in self.files.items():
             resolved = []
-            python = facts["language"] == "python"
+            language = facts["language"]
+            python = language == "python"
+            java = language == "java"
             for item in facts["includes"]:
-                target = (
-                    self._resolve_module(path, item["target"]) if python else self._resolve_header(path, item["target"])
-                )
+                if python:
+                    target = self._resolve_module(path, item["target"])
+                elif java:
+                    target = self._resolve_java_import(item["target"])
+                else:
+                    target = self._resolve_header(path, item["target"])
                 resolved.append({"target": item["target"], "line": item["line"], "file": target})
                 if target:
                     self.included_by[target].add(path)
             self.includes[path] = resolved
             if python:
                 self.imports[path] = self._import_names(path, facts["includes"])
+            elif java:
+                self.imports[path] = self._java_import_names(path, facts["package"], facts["includes"])
+
+    def _resolve_java_import(self, target: str) -> str | None:
+        if target.endswith(".*"):
+            return None
+        if path := self._java_classes.get(target):
+            return path
+        owner = target.rpartition(".")[0]
+        return self._java_classes.get(owner)
+
+    def _java_import_names(self, origin: str, package: str, includes: list[dict]) -> dict[str, tuple[str, str]]:
+        names: dict[str, tuple[str, str]] = {}
+        for same_pkg_path in self._java_packages.get(package, ()):
+            if same_pkg_path == origin:
+                continue
+            for record in self.files[same_pkg_path]["types"]:
+                names[record["name"]] = (same_pkg_path, record["name"])
+        for item in includes:
+            target = item["target"]
+            if item.get("wildcard"):
+                pkg = target.removesuffix(".*")
+                for pkg_path in self._java_packages.get(pkg, ()):
+                    for record in self.files[pkg_path]["types"]:
+                        names[record["name"]] = (pkg_path, record["name"])
+                continue
+            if path := self._java_classes.get(target):
+                short = target.rpartition(".")[2]
+                names[short] = (path, short)
+            elif item.get("static"):
+                owner, _, member = target.rpartition(".")
+                if path := self._java_classes.get(owner):
+                    names[member] = (path, owner.rpartition(".")[2])
+        return names
 
     def _nearest(self, origin: str, candidates: list[str]) -> str | None:
         if not candidates:
@@ -351,6 +403,9 @@ class ProjectGraph:
     def _edges(self, function: Function, call: dict) -> list[Edge]:
         if function.language == "python":
             edge = self._python_edge(function, call)
+            return [edge] if edge else []
+        if function.language == "java":
+            edge = self._java_edge(function, call)
             return [edge] if edge else []
         return self._c_edges(function, call)
 
@@ -685,6 +740,74 @@ class ProjectGraph:
                 return found
         return None
 
+    # ---- Java ----------------------------------------------------------------------------------
+
+    def _java_class_record(self, path: str, name: str) -> tuple[str, dict]:
+        if not name:
+            return "", {}
+        for candidate_path, record in self.types.get(name, ()):
+            if candidate_path == path:
+                return candidate_path, record
+        imported = self.imports.get(path, {}).get(name)
+        if imported:
+            for candidate_path, record in self.types.get(imported[1], ()):
+                if candidate_path == imported[0]:
+                    return candidate_path, record
+        return "", {}
+
+    def _java_method(self, path: str, cls: str, name: str, depth: int = 0) -> Function | None:
+        if not cls or depth > 8:
+            return None
+        file_path, record = self._java_class_record(path, cls)
+        if not record:
+            return None
+        if found := self.functions.get(f"{file_path}::{record['name']}.{name}"):
+            return found
+        # Overloaded methods may have been disambiguated with @line.
+        for candidate in self.functions_by_file.get(file_path, ()):
+            if candidate.facts["cls"] == record["name"] and candidate.name == name:
+                return candidate
+        for base in record.get("bases", ()):
+            if found := self._java_method(file_path, base, name, depth + 1):
+                return found
+        return None
+
+    def _java_edge(self, function: Function, call: dict) -> Edge | None:
+        name = call["name"]
+        recv = call.get("recv", "")
+        recv_type = call.get("recv_type", "")
+        target: Function | None = None
+        if call["kind"] == "direct":
+            target = self._java_method(function.file, function.facts["cls"], name)
+            if target is None:
+                imported = self.imports.get(function.file, {}).get(name)
+                if imported:
+                    target = self._java_method(imported[0], imported[1], name)
+        elif call["kind"] == "new":
+            target = self._java_method(function.file, recv_type or name, name)
+            if target is None:
+                return None  # External constructor or implicit default constructor.
+        elif recv == "super":
+            _, record = self._java_class_record(function.file, function.facts["cls"])
+            for base in record.get("bases", ()):
+                if found := self._java_method(function.file, base, name):
+                    target = found
+                    break
+        else:
+            if recv_type:
+                target = self._java_method(function.file, recv_type, name)
+            if target is None and recv and "." not in recv:
+                imported = self.imports.get(function.file, {}).get(recv)
+                if imported:
+                    target = self._java_method(imported[0], imported[1], name)
+        if target is not None:
+            return Edge(name, call, [target.id], "direct")
+        if call["kind"] == "member" and self.classifier.function(name, external=True) is None:
+            methods = [f for f in self.by_name.get(name, ()) if f.language == "java"]
+            if len(methods) == 1:
+                return Edge(name, call, [methods[0].id], "ambiguous")
+        return Edge(name, call, [], "external")
+
     # ---- variables -------------------------------------------------------------------------------
 
     def _resolve_accesses(self) -> None:
@@ -700,6 +823,8 @@ class ProjectGraph:
 
     def _variable(self, function: Function, access: dict) -> Variable | None:
         name = access["name"]
+        if function.language == "java":
+            return None
         if function.language == "python":
             if found := self.variables.get(f"{function.file}::{name}"):
                 return found
@@ -717,7 +842,7 @@ class ProjectGraph:
         visible = [
             v
             for v in candidates
-            if self.files[v.file]["language"] != "python"
+            if self.files[v.file]["language"] not in ("python", "java")
             and (not v.facts["static"] or v.file in self.include_closure(function.file))
         ]
         return max(
@@ -787,6 +912,9 @@ class ProjectGraph:
             if function.language == "python":
                 self._python_entry(function, add)
                 continue
+            if function.language == "java":
+                self._java_entry(function, add)
+                continue
             if facts["weak"] and function.noise is not None:
                 continue
             if facts["cls"]:
@@ -813,7 +941,7 @@ class ProjectGraph:
                 self._registered_entry(path, function, call, add)
 
         for function in self.functions.values():
-            if function.noise is not None or function.language == "python":
+            if function.noise is not None or function.language in ("python", "java"):
                 continue
             if _HAL_CALLBACK.match(function.name) and not function.facts["weak"]:
                 add(function, "callback", "重写 HAL 弱回调", inferred=True)
@@ -852,6 +980,23 @@ class ProjectGraph:
         for decorator in function.facts.get("decorators", ()):
             if _ROUTE_DECORATOR.search(decorator) or _COMMAND_DECORATOR.search(decorator):
                 add(function, "command", "@" + decorator[:80])
+
+    def _java_entry(self, function: Function, add) -> None:
+        facts = function.facts
+        if facts["name"] == "main" and facts["static"]:
+            add(function, "main", "Java 程序入口")
+        for annotation in facts.get("decorators", ()):
+            if _ROUTE_DECORATOR.search(annotation):
+                add(function, "command", "@" + annotation[:80])
+            elif _JAVA_TIMER_DECORATOR.search(annotation):
+                add(function, "timer", "@" + annotation[:80])
+            elif _JAVA_LISTENER_DECORATOR.search(annotation):
+                add(function, "callback", "@" + annotation[:80])
+        if facts["name"] == "run" and not facts["params"]:
+            _, record = self._java_class_record(function.file, facts["cls"])
+            bases = set(record.get("bases", ()))
+            if bases & {"Runnable", "Thread", "Callable"}:
+                add(function, "task", f"{facts['cls']} 实现并发任务")
 
     def _registered_entry(self, path: str, function: Function | None, call: dict, add) -> None:
         arguments = call.get("args")
