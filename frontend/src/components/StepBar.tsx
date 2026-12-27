@@ -7,6 +7,7 @@ interface Props {
   chain: SliceNode[];
   index: number;
   total: number;
+  repeatOf?: { node: SliceNode; step?: number; callerName?: string } | null;
   /** False while the editor shows something other than the current step. */
   onStepNow: boolean;
   onMove: (offset: number) => void;
@@ -14,7 +15,7 @@ interface Props {
   onCallSite: (caller: SliceNode, line: number) => void;
 }
 
-export function StepBar({ node, chain, index, total, onStepNow, onMove, onSelect, onCallSite }: Props) {
+export function StepBar({ node, chain, index, total, repeatOf, onStepNow, onMove, onSelect, onCallSite }: Props) {
   const caller = chain.at(-2);
   return (
     <div className="stepbar">
@@ -56,7 +57,7 @@ export function StepBar({ node, chain, index, total, onStepNow, onMove, onSelect
           </button>
         )}
       </div>
-      {(caller || node.excluded.length > 0 || node.dead_calls > 0 || node.hidden_calls.length > 0) && (
+      {(caller || repeatOf || node.excluded.length > 0 || node.dead_calls > 0 || node.hidden_calls.length > 0) && (
         <p className="step-info">
           {caller && (
             <span>
@@ -70,6 +71,15 @@ export function StepBar({ node, chain, index, total, onStepNow, onMove, onSelect
                 </span>
               ))}{' '}
               行进入
+            </span>
+          )}
+          {repeatOf && (
+            <span>
+              与{' '}
+              <button type="button" className="link" onClick={() => onSelect(repeatOf.node)}>
+                {repeatOf.step !== undefined ? `第 ${repeatOf.step} 步` : '首次展开处'}
+              </button>
+              {repeatOf.callerName ? `（${repeatOf.callerName}）` : ''} 相同，默认不再重复展开
             </span>
           )}
           {node.via.length > 0 && <span>经 {node.via.join(' → ')}</span>}

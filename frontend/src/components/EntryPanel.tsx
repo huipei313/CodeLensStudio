@@ -179,12 +179,20 @@ export function Timeline(props: TimelineProps) {
     list.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' });
   }, [current, slice]);
 
-  const rows: SliceNode[] = [];
-  const walk = (node: SliceNode) => {
-    rows.push(node);
-    if (!collapsed.has(node.key)) node.children.forEach(walk);
-  };
-  walk(slice.root);
+  const { rows, byKey, parentOf } = useMemo(() => {
+    const rows: SliceNode[] = [];
+    const byKey = new Map<string, SliceNode>();
+    const parentOf = new Map<string, SliceNode>();
+    const walk = (node: SliceNode, visible: boolean, parent: SliceNode | null) => {
+      byKey.set(node.key, node);
+      if (parent) parentOf.set(node.key, parent);
+      if (visible) rows.push(node);
+      const childrenVisible = visible && !collapsed.has(node.key);
+      for (const child of node.children) walk(child, childrenVisible, node);
+    };
+    walk(slice.root, true, null);
+    return { rows, byKey, parentOf };
+  }, [slice, collapsed]);
 
   return (
     <>
@@ -216,17 +224,25 @@ export function Timeline(props: TimelineProps) {
         </button>
       </div>
       <div className="scroll timeline" ref={list}>
-        {rows.map((node) => (
-          <TimelineRow
-            key={node.key}
-            node={node}
-            number={steps.get(node.key)}
-            active={node.key === current}
-            collapsed={collapsed.has(node.key)}
-            onStep={onStep}
-            onToggle={onToggle}
-          />
-        ))}
+        {rows.map((node) => {
+          const originNode = node.state === 'repeat' && node.repeat_of ? byKey.get(node.repeat_of) : undefined;
+          const originStep = node.state === 'repeat' && node.repeat_of ? steps.get(node.repeat_of) : undefined;
+          const originCaller = node.state === 'repeat' && node.repeat_of ? parentOf.get(node.repeat_of) : undefined;
+          return (
+            <TimelineRow
+              key={node.key}
+              node={node}
+              number={steps.get(node.key)}
+              active={node.key === current}
+              collapsed={collapsed.has(node.key)}
+              originNode={originNode}
+              originStep={originStep}
+              originCaller={originCaller}
+              onStep={onStep}
+              onToggle={onToggle}
+            />
+          );
+        })}
         {slice.truncated && <p className="empty">切片过大，已停止展开。可以减小深度，或从更靠内的函数开始。</p>}
       </div>
     </>
@@ -238,11 +254,16 @@ interface RowProps {
   number: number | undefined;
   active: boolean;
   collapsed: boolean;
+  originNode?: SliceNode;
+  originStep?: number;
+  originCaller?: SliceNode;
   onStep: (node: SliceNode) => void;
   onToggle: (node: SliceNode) => void;
 }
 
-function TimelineRow({ node, number, active, collapsed, onStep, onToggle }: RowProps) {
+function TimelineRow({
+  node, number, active, collapsed, originNode, originStep, originCaller, onStep, onToggle,
+}: RowProps) {
   const expandable = node.children.length > 0 || node.state === 'truncated' || node.state === 'repeat';
   const closed = collapsed || node.children.length === 0;
   const guards = node.guards.map(guardText).join(' 且 ');
@@ -256,6 +277,10 @@ function TimelineRow({ node, number, active, collapsed, onStep, onToggle }: RowP
       </div>
     );
   }
+  const repeatLabel = originStep !== undefined ? `同第 ${originStep} 步` : '重复';
+  const repeatTitle = originNode
+    ? `首次展开于${originStep !== undefined ? `第 ${originStep} 步` : '前面分支'}${originCaller ? `（在 ${originCaller.name} 中调用）` : ''}，点击跳转；点击左侧箭头可在此处再次展开`
+    : '前面已展开过相同函数，点击左侧箭头可在此处再次展开';
   return (
     <div className={`step${active ? ' active' : ''}`} style={indent} aria-current={active ? 'step' : undefined}>
       {expandable ? (
@@ -282,7 +307,7 @@ function TimelineRow({ node, number, active, collapsed, onStep, onToggle }: RowP
                 推断
               </span>
             )}
-            {node.state === 'repeat' && <span className="tag">重复</span>}
+            {node.state === 'repeat' && !originNode && <span className="tag" title={repeatTitle}>重复</span>}
             {node.state === 'recursive' && <span className="tag">递归</span>}
             {node.state === 'truncated' && <span className="tag">更多</span>}
             {node.critical && <span className="tag">临界区</span>}
@@ -293,6 +318,16 @@ function TimelineRow({ node, number, active, collapsed, onStep, onToggle }: RowP
           </span>
         </span>
       </button>
+      {node.state === 'repeat' && originNode && (
+        <button
+          type="button"
+          className="tag repeat-link"
+          title={repeatTitle}
+          onClick={() => onStep(originNode)}
+        >
+          {originStep !== undefined ? repeatLabel : '跳转首次'}
+        </button>
+      )}
     </div>
   );
 }

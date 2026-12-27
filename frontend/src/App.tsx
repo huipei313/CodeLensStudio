@@ -821,6 +821,12 @@ function Workspace({
   const select = useCallback(
     (node: SliceNode) => {
       if (!node.file) return;
+      if (node.key.includes('.')) {
+        const parts = node.key.split('.');
+        changeCollapsed((keys) => {
+          for (let i = 1; i < parts.length; i += 1) keys.delete(parts.slice(0, i).join('.'));
+        });
+      }
       setStepKey(node.key);
       void go({ file: node.file, line: node.start, focus: { start: node.start, end: node.end } });
     },
@@ -911,6 +917,17 @@ function Workspace({
     const parts = stepKey.split('.');
     return parts.flatMap((_, index) => nodes.get(parts.slice(0, index + 1).join('.')) ?? []);
   }, [nodes, stepKey]);
+  const repeatOf = useMemo(() => {
+    if (!step || step.state !== 'repeat' || !step.repeat_of) return null;
+    const origin = nodes.get(step.repeat_of);
+    if (!origin) return null;
+    const parentKey = step.repeat_of.includes('.') ? step.repeat_of.slice(0, step.repeat_of.lastIndexOf('.')) : '';
+    return {
+      node: origin,
+      step: numbers.get(step.repeat_of),
+      callerName: parentKey ? nodes.get(parentKey)?.name : undefined,
+    };
+  }, [step, nodes, numbers]);
 
   // Visibility changes alter the slice, cached file noise markers and cached function views.
   const currentPath = useRef<string | null>(null);
@@ -1319,6 +1336,7 @@ function Workspace({
             chain={chain}
             index={stepIndex}
             total={steps.length}
+            repeatOf={repeatOf}
             onStepNow={onStepNow}
             onMove={move}
             onSelect={select}
