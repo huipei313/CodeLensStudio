@@ -137,6 +137,87 @@ def _hand_over(port: int, path: str | None, tokens: tuple[str | None, ...] = (No
     return False
 
 
+class _StartupLock:
+    """Serialize concurrent launches against the same data directory.
+
+    Uses an exclusive OS file handle on Windows (and flock elsewhere) so the lock can safely be
+    released from the uvicorn startup thread and is automatically freed by the kernel on crash.
+    """
+
+    def __init__(self, home: Path, timeout: float = 15.0):
+        self._path = home / ".startup.lock"
+        self._timeout = timeout
+        self._guard = threading.Lock()
+        self._handle: int | None = None
+        self._fd: int | None = None
+
+    def acquire(self) -> bool:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        deadline = time.monotonic() + self._timeout
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.windll.kernel32
+            kernel32.CreateFileW.argtypes = [
+                wintypes.LPCWSTR,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                ctypes.c_void_p,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                wintypes.HANDLE,
+            ]
+            kernel32.CreateFileW.restype = wintypes.HANDLE
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel32.CloseHandle.restype = wintypes.BOOL
+            generic_rw = 0xC0000000
+            open_always = 4
+            file_attr_hidden = 0x2
+            invalid = ctypes.c_void_p(-1).value
+            while True:
+                handle = kernel32.CreateFileW(
+                    str(self._path), generic_rw, 0, None, open_always, file_attr_hidden, None
+                )
+                if handle and handle != invalid:
+                    with self._guard:
+                        self._handle = handle
+                    return True
+                err = ctypes.GetLastError()
+                if err not in (32, 5) or time.monotonic() >= deadline:
+                    return False
+                time.sleep(0.05)
+        import fcntl
+
+        fd = os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600)
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with self._guard:
+                    self._fd = fd
+                return True
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    os.close(fd)
+                    return False
+                time.sleep(0.05)
+
+    def release(self) -> None:
+        with self._guard:
+            handle, self._handle = self._handle, None
+            fd, self._fd = self._fd, None
+        if handle is not None and sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.windll.kernel32
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel32.CloseHandle.restype = wintypes.BOOL
+            kernel32.CloseHandle(wintypes.HANDLE(handle))
+        if fd is not None:
+            os.close(fd)
+
+
 def _stop_running(port: int, tokens: tuple[str | None, ...] = (None,)) -> bool:
     accepted = False
     for token in tokens:
@@ -351,36 +432,53 @@ def main() -> int:
     if options.port is not None and not 1 <= options.port <= 65535:
         parser.error("端口号必须在 1 至 65535 之间。")
 
-    running = _find_running(home, options.port)
     if options.quit:
+        running = _find_running(home, options.port)
         return 0 if running is None or _stop_running(running, _resolve_auth(home, running, token)) else 1
-    if running is not None:
-        url = f"http://{HOST}:{running}"
-        print(f"CodeLens Studio 已在运行：{url}", flush=True)
-        if not options.no_browser and not _hand_over(running, options.path, _resolve_auth(home, running, token)):
-            _open_window(url)
-        return 0
-    port = _choose_port(options.port)
-    if port is None:
-        wanted = options.port or DEFAULT_PORT
-        return _fail(f"端口 {wanted} 已被其他程序占用，请关闭该程序，或用 --port 指定其他端口。", windowless)
 
-    url = f"http://{HOST}:{port}"
-    if not options.no_browser and not options.browser and desktop.available():
-        window = desktop.DesktopWindow(home)
-        code = _run_in_window(window, lambda ready: _create_server(options, home, port, token, ready), url)
-        desktop.end_process(code)
-
-    def ready() -> None:
-        if not options.no_browser:
-            threading.Thread(target=_open_window, args=(url,), daemon=True).start()
-
-    server = _create_server(options, home, port, token, ready)
+    startup_lock = _StartupLock(home)
+    startup_lock.acquire()
     try:
-        server.run()
-    except KeyboardInterrupt:
-        pass
-    return 0 if server.started else 1
+        running = _find_running(home, options.port)
+        if running is not None:
+            url = f"http://{HOST}:{running}"
+            print(f"CodeLens Studio 已在运行：{url}", flush=True)
+            if not options.no_browser and not _hand_over(running, options.path, _resolve_auth(home, running, token)):
+                _open_window(url)
+            return 0
+        port = _choose_port(options.port)
+        if port is None:
+            wanted = options.port or DEFAULT_PORT
+            return _fail(f"端口 {wanted} 已被其他程序占用，请关闭该程序，或用 --port 指定其他端口。", windowless)
+
+        url = f"http://{HOST}:{port}"
+        if not options.no_browser and not options.browser and desktop.available():
+            window = desktop.DesktopWindow(home)
+
+            def create_with_unlock(ready_cb: Callable[[], None]):
+                def on_ready() -> None:
+                    startup_lock.release()
+                    ready_cb()
+
+                return _create_server(options, home, port, token, on_ready)
+
+            code = _run_in_window(window, create_with_unlock, url)
+            startup_lock.release()
+            desktop.end_process(code)
+
+        def ready() -> None:
+            startup_lock.release()
+            if not options.no_browser:
+                threading.Thread(target=_open_window, args=(url,), daemon=True).start()
+
+        server = _create_server(options, home, port, token, ready)
+        try:
+            server.run()
+        except KeyboardInterrupt:
+            pass
+        return 0 if server.started else 1
+    finally:
+        startup_lock.release()
 
 
 def start() -> int:

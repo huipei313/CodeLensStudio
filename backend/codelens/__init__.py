@@ -1,6 +1,6 @@
 """CodeLens Studio backend."""
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 # Sent with every response, so that a second start recognises the running service.
 APP_HEADER = "X-App"

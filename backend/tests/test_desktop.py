@@ -616,3 +616,37 @@ def test_window_control_and_frameless_system_info(tmp_path):
     with TestClient(remote_app, base_url="http://192.0.2.1", client=("192.0.2.7", 1), headers=headers) as remote:
         assert remote.get("/api/system").json()["frameless"] is False
         assert remote.post("/api/system/window/control", json={"action": "close"}).status_code == 403
+
+
+def test_startup_lock_serializes_and_releases_across_threads(tmp_path):
+    first = launcher._StartupLock(tmp_path, timeout=2.0)
+    second = launcher._StartupLock(tmp_path, timeout=2.0)
+    short = launcher._StartupLock(tmp_path, timeout=0.15)
+    assert first.acquire() is True
+    try:
+        # While held by the first acquirer, a short timeout fails cleanly.
+        assert short.acquire() is False
+        acquired = threading.Event()
+        result: list[bool] = []
+
+        def waiter() -> None:
+            ok = second.acquire()
+            result.append(ok)
+            acquired.set()
+
+        wait_thread = threading.Thread(target=waiter)
+        wait_thread.start()
+        time.sleep(0.1)
+        assert not acquired.is_set()
+
+        # Releasing from a worker thread (just like uvicorn's ready callback) must unblock the waiter.
+        releaser = threading.Thread(target=first.release)
+        releaser.start()
+        releaser.join(2)
+        wait_thread.join(2)
+        assert result == [True]
+        # Double release must be safe and idempotent.
+        first.release()
+    finally:
+        first.release()
+        second.release()
