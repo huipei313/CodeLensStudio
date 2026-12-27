@@ -154,3 +154,24 @@ def test_untrusted_targets_and_oversize_requests_stay_local(client, firmware_id,
     with pytest.raises(CodeLensError, match="收起") as exc:
         _context(client, firmware_id)
     assert exc.value.status == 413
+
+
+def test_verbose_register_enums_are_trimmed_before_raising_413(client, monkeypatch):
+    pid = _open(client, FIXTURES / "m2")
+    root = "timer.c::main"
+    data = (FIXTURES / "m2" / "device.svd").read_bytes()
+    assert client.post(f"/api/projects/{pid}/svd", content=data).status_code == 200
+    full = _context(client, pid, root)
+    assert any(field["enums"] for reg in full["registers"] for field in reg["fields"])
+    trimmed_copy = json.loads(json.dumps(full))
+    for reg in trimmed_copy["registers"]:
+        for field in reg["fields"]:
+            field["enums"] = []
+    full_size = lesson_context._compact_size(full)
+    trimmed_size = lesson_context._compact_size(trimmed_copy)
+    assert trimmed_size < full_size
+
+    monkeypatch.setattr(lesson_context, "MAX_CONTEXT_BYTES", (trimmed_size + full_size) // 2)
+    result = _context(client, pid, root)
+    assert result["registers"]
+    assert all(field["enums"] == [] for reg in result["registers"] for field in reg["fields"])

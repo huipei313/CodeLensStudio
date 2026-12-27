@@ -1441,7 +1441,7 @@ function Workspace({
         <div className="lab-body" id="lab-learning" role="tabpanel" hidden={panel !== 'learning'}>
           <ErrorBoundary label="学习面板">
             <Learning pid={pid} spec={spec} steps={spec ? steps : []} cursor={spot ? { file: spot.view.path, line: cursor } : null}
-              provider={provider} configure={configure} go={go} onMask={mask} onNotes={setNotes} />
+              provider={provider} configure={configure} go={go} onDepth={(depth) => void changeDepth(depth)} onMask={mask} onNotes={setNotes} />
           </ErrorBoundary>
         </div>
         <div className="lab-body" id="lab-registers" role="tabpanel" hidden={panel !== 'registers'}>

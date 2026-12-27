@@ -166,7 +166,7 @@ def complete(settings: Settings, messages: list[dict], schema: dict) -> str:
         path += "/chat/completions"
     # Send a single request, without redirect forwarding or HTTP client debug logs.
     connection = HTTPSConnection if url.scheme == "https" else HTTPConnection
-    client = connection(url.hostname, url.port, timeout=60)
+    client = connection(url.hostname, url.port, timeout=180)
     client.set_debuglevel(0)
     try:
         body = json.dumps(payload, ensure_ascii=False).encode("utf8")

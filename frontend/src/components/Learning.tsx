@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, download, send } from '../api';
+import { api, ApiError, download, send } from '../api';
 import type { Note, Place, SliceNode } from '../types';
 import type { Provider } from './AiSettings';
+import { Icon } from './Icon';
 
 const modes = {
   flow: '原理与数据流', engineering: '工程深水区', why: '反事实推演', blank: '关键行重填', trace: '数据流手推',
@@ -25,6 +26,7 @@ interface Props {
   steps: SliceNode[];
   cursor: Ref | null;
   go: (place: Place) => void;
+  onDepth?: (depth: number) => void;
   onMask: (locations: Ref[]) => void;
   onNotes: (notes: Note[]) => void;
 }
@@ -58,13 +60,14 @@ export function Learning(props: Props) {
   </section>;
 }
 
-function Lesson({ pid, spec, provider, cursor, steps, onMask, go, onNotes }: Props & { spec: Spec; provider: Provider }) {
+function Lesson({ pid, spec, provider, cursor, steps, onDepth, onMask, go, onNotes }: Props & { spec: Spec; provider: Provider }) {
   const [mode, setMode] = useState<Mode>('flow');
   const [change, setChange] = useState<Change>('delete');
   const [results, setResults] = useState<Partial<Record<Mode, Response>>>({});
   const [question, setQuestion] = useState('');
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState('');
+  const [errorStatus, setErrorStatus] = useState(0);
   const [saved, setSaved] = useState<string[]>([]);
   const [attempts, setAttempts] = useState<Record<string, { answers: string[]; grade?: Grade }>>({});
   const root = steps[0];
@@ -83,7 +86,13 @@ function Lesson({ pid, spec, provider, cursor, steps, onMask, go, onNotes }: Pro
   const attempt = async (work: () => Promise<void>) => {
     setWaiting(true);
     setError('');
-    try { await work(); } catch (reason) { if (mounted.current) setError((reason as Error).message); }
+    setErrorStatus(0);
+    try { await work(); } catch (reason) {
+      if (mounted.current) {
+        setError((reason as Error).message);
+        setErrorStatus(reason instanceof ApiError ? reason.status : 0);
+      }
+    }
     finally { if (mounted.current) setWaiting(false); }
   };
   const generate = () => void attempt(async () => {
@@ -108,6 +117,28 @@ function Lesson({ pid, spec, provider, cursor, steps, onMask, go, onNotes }: Pro
     <div className="lesson-scope">
       <strong className="mono clip">{root.name}</strong><span>{steps.length} 步</span>
       {steps.some((s) => s.inferred) && <span className="tag inferred">含推断</span>}
+      {onDepth && (
+        <span className="stepper lesson-depth">
+          <span>深度</span>
+          <button
+            type="button"
+            aria-label="减少切片深度"
+            disabled={waiting || spec.depth <= 1}
+            onClick={() => onDepth(spec.depth - 1)}
+          >
+            <Icon name="minus" size={12} />
+          </button>
+          <output>{spec.depth}</output>
+          <button
+            type="button"
+            aria-label="增加切片深度"
+            disabled={waiting || spec.depth >= 20}
+            onClick={() => onDepth(spec.depth + 1)}
+          >
+            <Icon name="plus" size={12} />
+          </button>
+        </span>
+      )}
     </div>
     <p className="lesson-disclosure sub">按需发送展开的函数、调用顺序、相关全局变量和寄存器摘要。核对时还会发送作答。<br />
       {provider.model}　{provider.base_url}</p>
@@ -129,7 +160,16 @@ function Lesson({ pid, spec, provider, cursor, steps, onMask, go, onNotes }: Pro
         {waiting ? '正在处理…' : mode === 'why' ? '推演改动' : mode === 'blank' || mode === 'trace' ? '生成练习' : '生成讲解'}
       </button>
     </div>}
-    {error && <p className="error-text" role="alert">{error}</p>}
+    {error && (
+      <div className="lesson-error" role="alert">
+        <p className="error-text">{error}</p>
+        {errorStatus === 413 && onDepth && spec.depth > 1 && (
+          <button type="button" className="button" disabled={waiting} onClick={() => onDepth(spec.depth - 1)}>
+            降为深度 {spec.depth - 1}
+          </button>
+        )}
+      </div>
+    )}
     {response && <div className="lesson-result selectable">
       <p className="sub">{response.cached ? '本机缓存' : 'AI 生成'} · 已校验源码位置，结论仍需核实</p>
       {'sections' in response.result ? <>

@@ -16,9 +16,11 @@
 .learning header, .lesson-scope, .lesson-outline button, .citations, .lesson-change { display: flex; align-items: baseline; gap: 8px; }
 .learning header a { text-decoration: none; font-size: 12px; }
 .learning header a:hover { text-decoration: underline; }
-.lesson-scope { border-top: 1px solid var(--line); padding-top: 12px; color: var(--soft); }
+.lesson-scope { border-top: 1px solid var(--line); padding-top: 12px; color: var(--soft); align-items: center; flex-wrap: wrap; }
 .lesson-scope strong { min-width: 0; color: var(--text); font-size: 14px; }
 .lesson-scope > span { flex: none; }
+.lesson-depth { margin-left: auto; font-size: 12px; }
+.lesson-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lesson-disclosure { margin-top: -8px; }
 .lesson-intro, .lesson-start, .lesson-result, .learning article, .review { display: grid; gap: 9px; justify-items: start; min-width: 0; }
 .lesson-result > *, .learning article > *, .review p { min-width: 0; max-width: 100%; }

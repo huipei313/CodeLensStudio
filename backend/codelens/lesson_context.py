@@ -20,7 +20,8 @@ from .svd import load_device
 from .views import function_variables, get_function
 from .workspace import Workspace
 
-MAX_CONTEXT_BYTES = 64 * 1024
+MAX_CONTEXT_BYTES = 256 * 1024
+MAX_CONTEXT_LINES = 12_000
 NodeKey = Annotated[str, Field(pattern=r"^0(?:\.[0-9]+)*$", max_length=1024)]
 
 
@@ -200,6 +201,24 @@ _STEP_FIELDS = (
 )
 
 
+def _too_large(actual_bytes: int | None = None) -> CodeLensError:
+    limit_kb = max(1, (MAX_CONTEXT_BYTES + 1023) // 1024)
+    if actual_bytes is not None:
+        actual_kb = max(1, (actual_bytes + 1023) // 1024)
+        return CodeLensError(
+            f"切片上下文过大（约 {actual_kb} KB，上限 {limit_kb} KB），请收起部分分支、降低深度或选择更小的入口。",
+            413,
+        )
+    return CodeLensError(
+        f"切片上下文过大（上限 {limit_kb} KB），请收起部分分支、降低深度或选择更小的入口。",
+        413,
+    )
+
+
+def _compact_size(context: dict) -> int:
+    return len(json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode())
+
+
 def build_context(workspace: Workspace, store: Store, spec: SliceSpec) -> dict:
     graph = workspace.graph
     get_function(graph, spec.function)
@@ -208,7 +227,6 @@ def build_context(workspace: Workspace, store: Store, spec: SliceSpec) -> dict:
     steps, sources, variables = [], [], []
     by_file = defaultdict(list)
     source_ids = {}
-    too_large = CodeLensError("切片上下文过大，请收起部分分支、降低深度或选择更小的入口。", 413)
     pending = [tree["root"]]
     while pending:
         node = pending.pop()
@@ -230,8 +248,8 @@ def build_context(workspace: Workspace, store: Store, spec: SliceSpec) -> dict:
         )
         if key not in collapsed:
             pending.extend(reversed(node["children"]))
-    if len(steps) > DEFAULT_MAX_NODES or sum(s["end"] - s["start"] + 1 for s in sources) > 4096:
-        raise too_large
+    if len(steps) > DEFAULT_MAX_NODES or sum(s["end"] - s["start"] + 1 for s in sources) > MAX_CONTEXT_LINES:
+        raise _too_large()
 
     pid = workspace.project["id"]
     index = store.file_index(pid)
@@ -254,7 +272,7 @@ def build_context(workspace: Workspace, store: Store, spec: SliceSpec) -> dict:
             source["lines"] = lines
             size += sum(map(len, lines))
             if size > MAX_CONTEXT_BYTES:
-                raise too_large
+                raise _too_large(size)
             for var in _globals(graph, function, lines):
                 declarations.add(var["file"])
                 variables.append(
@@ -272,6 +290,12 @@ def build_context(workspace: Workspace, store: Store, spec: SliceSpec) -> dict:
         "interrupt": tree["interrupt"],
         "registers": _registers(load_device(store, pid), sources),
     }
-    if len(json.dumps(context, ensure_ascii=False).encode()) > MAX_CONTEXT_BYTES:
-        raise too_large
+    actual = _compact_size(context)
+    if actual > MAX_CONTEXT_BYTES and context["registers"]:
+        for reg in context["registers"]:
+            for field in reg["fields"]:
+                field["enums"] = []
+        actual = _compact_size(context)
+    if actual > MAX_CONTEXT_BYTES:
+        raise _too_large(actual)
     return context
