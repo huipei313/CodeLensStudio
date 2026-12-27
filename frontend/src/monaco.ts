@@ -13,6 +13,7 @@ import 'monaco-editor/features/gotoLine/register.js';
 import 'monaco-editor/features/hover/register.js';
 import 'monaco-editor/features/wordHighlighter/register.js';
 import 'monaco-editor/languages/definitions/cpp/register.js';
+import 'monaco-editor/languages/definitions/java/register.js';
 import 'monaco-editor/languages/definitions/python/register.js';
 import { isLightTheme, onPrefs } from './prefs';
 
@@ -110,6 +111,7 @@ systemLight.addEventListener('change', syncEditorTheme);
 
 export function editorLanguage(language: string): string {
   if (language === 'c' || language === 'cpp') return 'cpp';
+  if (language === 'java') return 'java';
   return language === 'python' ? 'python' : 'plaintext';
 }
 

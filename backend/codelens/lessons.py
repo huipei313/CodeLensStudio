@@ -15,9 +15,7 @@ from . import llm
 from .errors import CodeLensError
 from .lesson_context import SliceSpec, build_context
 from .lesson_schema import (
-    INSTRUCTIONS,
     SCHEMAS,
-    SYSTEM,
     Blanks,
     Change,
     Mode,
@@ -26,6 +24,7 @@ from .lesson_schema import (
     Text,
     Trace,
     source_map,
+    system_prompt,
     validate,
 )
 from .store import Store
@@ -64,7 +63,7 @@ class Lesson:
 
     def task(self, mode: str, **details) -> tuple[str, list[dict]]:
         schema = SCHEMAS[mode].model_json_schema()
-        instruction = SYSTEM + INSTRUCTIONS[mode]
+        instruction = system_prompt(self.context, mode)
         if self.settings.format != "json_schema":
             instruction += _json(schema)
         user = _json({"mode": mode, "slice": self.context, **details})

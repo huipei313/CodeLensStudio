@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import sys
 
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 
 _ASM_COMMENT = re.compile(r"/\*.*?\*/|[;@][^\n]*|//[^\n]*", re.DOTALL)
 _ASM_VECTOR = re.compile(r"^\s*(?:\w+:?\s+)?(?:DCD|DC32|\.word|\.long)\s+([A-Za-z_]\w*)", re.MULTILINE | re.IGNORECASE)
@@ -41,6 +41,10 @@ def extract_facts(text: str, language: str) -> dict:
         from .python_lang import extract_python
 
         facts = extract_python(text)
+    elif language == "java":
+        from .java_lang import extract_java
+
+        facts = extract_java(text)
     elif language == "asm":
         facts = _extract_assembly(text)
     else:

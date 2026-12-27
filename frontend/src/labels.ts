@@ -11,6 +11,7 @@ export const RULE_LABEL: Record<string, string> = {
   'unchecked-status-call': '未检查外设/RTOS 返回状态',
   'unguarded-division': '除/取模缺少零值保护',
   'switch-missing-default': 'switch 缺少 default 分支',
+  'empty-catch-block': '空的 catch 异常块',
 };
 
 /** Which colour family an entry belongs to. */
@@ -40,7 +41,7 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
-export const LANGUAGE: Record<string, string> = { c: 'C', cpp: 'C++', python: 'Python', asm: '汇编' };
+export const LANGUAGE: Record<string, string> = { c: 'C', cpp: 'C++', java: 'Java', python: 'Python', asm: '汇编' };
 
 export const KIND_LABEL: Record<string, string> = {
   function: '函数',

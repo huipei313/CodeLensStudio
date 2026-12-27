@@ -31,7 +31,7 @@ export function Welcome({ projects, onOpen, onRemove }: WelcomeProps) {
                 <span className="start-icon"><Icon name="folder" size={16} /></span>
                 <span className="grow">
                   <strong>打开本地工程目录</strong>
-                  <span className="sub">只读扫描 C、C++、Python 与启动汇编</span>
+                  <span className="sub">只读扫描 C、C++、Java、Python 与启动汇编</span>
                 </span>
                 <kbd>Ctrl+O</kbd>
               </button>
