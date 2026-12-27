@@ -7,6 +7,10 @@ export const RULE_LABEL: Record<string, string> = {
   'shared-unprotected-rmw': '读改写缺少临界区',
   'shared-torn-access': '64 位变量非原子访问',
   'isr-unsafe-call': '中断内调用不安全接口',
+  'busy-wait-no-timeout': '轮询等待缺少超时退出',
+  'unchecked-status-call': '未检查外设/RTOS 返回状态',
+  'unguarded-division': '除/取模缺少零值保护',
+  'switch-missing-default': 'switch 缺少 default 分支',
 };
 
 /** Which colour family an entry belongs to. */

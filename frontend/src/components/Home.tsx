@@ -1,4 +1,4 @@
-import type { Entry, Job, Overview, Project, Severity } from '../types';
+import type { Job, Overview, Project, Severity } from '../types';
 import { runCommand } from '../commands';
 import { baseName, kindTone, LANGUAGE, SEVERITY_LABEL } from '../labels';
 import { Icon } from './Icon';
@@ -141,14 +141,17 @@ export function Progress({ job, onDismiss }: { job: Job; onDismiss: () => void }
 
 interface SummaryProps {
   overview: Overview;
-  onView: (view: 'entries' | 'audit') => void;
+  onView: (view: 'entries' | 'audit', tab?: 'entries' | 'modules') => void;
   onSearch: () => void;
-  onOpenSlice: (entry: Entry) => void;
+  onOpenSlice: (entry: { id: string; name: string }) => void;
 }
 
 export function Summary({ overview, onView, onSearch, onOpenSlice }: SummaryProps) {
-  const { stats, project, audit, entries } = overview;
+  const { stats, project, audit, entries, modules } = overview;
   const visible = entries.filter((entry) => entry.noise === null);
+  const coreFunctions = modules
+    .flatMap((mod) => mod.functions.filter((fn) => fn.role === 'core').map((fn) => ({ ...fn, module: mod.file })))
+    .sort((a, b) => b.reach - a.reach || b.lines - a.lines);
   const count = (...kinds: string[]) => visible.filter((entry) => kinds.includes(entry.kind)).length;
   const risks = (Object.keys(SEVERITY_LABEL) as Severity[]).filter((level) => audit[level] > 0);
   const languages = Object.entries(stats.languages)
@@ -202,7 +205,7 @@ export function Summary({ overview, onView, onSearch, onOpenSlice }: SummaryProp
             <span className="sub">主程序 {count('main')} · 中断/回调 {count('isr', 'callback')} · 任务 {count('task', 'timer')}</span>
           </div>
           <div className="metric-card">
-            <span className="metric-label">中断安全审计</span>
+            <span className="metric-label">代码安全审计</span>
             {risks.length > 0 ? (
               <>
                 <strong className="metric-value">{audit.high + audit.medium + audit.low} <small>提示</small></strong>
@@ -239,6 +242,33 @@ export function Summary({ overview, onView, onSearch, onOpenSlice }: SummaryProp
                   <span className="count" title="可达用户函数数量">{entry.reach}</span>
                 </button>
               ))}
+            </div>
+          </section>
+        )}
+
+        {coreFunctions.length > 0 && (
+          <section className="wb-card">
+            <div className="wb-card-head">
+              <h2>核心功能模块</h2>
+              <button type="button" className="text-button" onClick={() => onView('entries', 'modules')}>
+                查看全部 {coreFunctions.length} 项
+              </button>
+            </div>
+            <div className="entry-grid">
+              {coreFunctions.slice(0, 8).map((fn) => {
+                const isr = fn.sides.includes('isr');
+                const thread = fn.sides.includes('thread');
+                const dot = isr && thread ? 'isr' : isr ? 'isr' : thread ? 'thread' : '';
+                return (
+                  <button key={fn.id} type="button" className="row entry" onClick={() => onOpenSlice(fn)}>
+                    <span className={`dot${dot ? ` ${dot}` : ''}`} />
+                    <span className="mono clip grow">{fn.name}</span>
+                    <span className="tag">{isr && thread ? '双上下文' : isr ? '中断' : thread ? '主循环' : `${fn.lines} 行`}</span>
+                    <span className="sub clip entry-loc">{baseName(fn.module)}:{fn.start}</span>
+                    <span className="count" title="可达用户函数数量">{fn.reach}</span>
+                  </button>
+                );
+              })}
             </div>
           </section>
         )}

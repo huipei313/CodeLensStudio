@@ -13,6 +13,12 @@ from .scanner import read_text
 from .workspace import Workspace
 
 THREAD_KINDS = {"main", "task", "timer"}
+_INIT_FUNC = re.compile(
+    r"^(?:MX_|SystemClock_Config|Error_Handler|MPU_Config|HAL_\w*Msp(?:De)?Init|__init__$)"
+    r"|(?:_Init|_DeInit|_Config|_Setup|_Reset)$",
+    re.IGNORECASE,
+)
+_ROLE_ORDER = {"core": 0, "helper": 1, "init": 2}
 
 
 def attachment(project: dict, suffix: str) -> dict[str, str]:
@@ -61,6 +67,7 @@ def overview(workspace: Workspace) -> dict:
         },
         "noise": noise_settings(workspace),
         "entries": entries(graph),
+        "modules": modules(graph),
         "audit": workspace.audit()["counts"],
     }
 
@@ -87,6 +94,65 @@ def entries(graph: ProjectGraph) -> list[dict]:
         }
         for entry in graph.entries
     ]
+
+
+def modules(graph: ProjectGraph) -> list[dict]:
+    """Group non-entry user functions by source file so business logic is directly navigable."""
+    entry_ids = {entry.function_id for entry in graph.entries}
+    grouped: dict[str, list[dict]] = {}
+    for function in graph.functions.values():
+        if function.noise is not None or function.id in entry_ids:
+            continue
+        lines = max(1, function.facts["end"] - function.facts["start"] + 1)
+        contexts = graph.contexts(function.id)
+        sides = _side(contexts)
+        reachable = graph.reach(function.id, interrupt="isr" in sides and "thread" not in sides)
+        reach = sum(
+            1
+            for target_id in reachable
+            if target_id != function.id and graph.functions[target_id].noise is None
+        )
+        callers = len(
+            {
+                caller_id
+                for caller_id, edge in function.callers
+                if not edge.call.get("dead") and graph.functions[caller_id].noise is None
+            }
+        )
+        if _INIT_FUNC.search(function.name):
+            role = "init"
+        elif lines >= 8 or reach >= 1 or callers >= 1 and sides:
+            role = "core"
+        else:
+            role = "helper"
+        doc = function.facts.get("doc", "").split("\n")[0].strip()[:100]
+        grouped.setdefault(function.file, []).append(
+            {
+                **_function_ref(function),
+                "lines": lines,
+                "reach": reach,
+                "role": role,
+                "sides": sides,
+                "callers": callers,
+                "doc": doc,
+            }
+        )
+    result = []
+    for path, functions in grouped.items():
+        functions.sort(key=lambda item: (_ROLE_ORDER[item["role"]], -item["reach"], -item["lines"], item["start"]))
+        core_count = sum(item["role"] == "core" for item in functions)
+        core_lines = sum(item["lines"] for item in functions if item["role"] == "core")
+        result.append(
+            {
+                "file": path,
+                "core_count": core_count,
+                "total_count": len(functions),
+                "core_lines": core_lines,
+                "functions": functions,
+            }
+        )
+    result.sort(key=lambda item: (-item["core_count"], -item["core_lines"], item["file"].lower()))
+    return result
 
 
 def tree(workspace: Workspace) -> dict:

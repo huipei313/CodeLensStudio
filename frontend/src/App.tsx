@@ -620,13 +620,18 @@ function Workspace({
 
   const [saved] = useState(() => loadSession(pid));
   const [view, setView] = useState<View>(saved?.view ?? 'entries');
+  const [entryTab, setEntryTab] = useState<'entries' | 'modules'>('entries');
   const [sidebar, setSidebar] = useState(saved?.sidebar ?? true);
   const [inspector, setInspector] = useState(saved?.inspector ?? true);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [searching, setSearching] = useState<SearchRequest>({ version: 0 });
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
-  const reveal = (id: View) => {
+  const reveal = (id: View, tab?: 'entries' | 'modules') => {
     setView(id);
+    if (tab) {
+      setEntryTab(tab);
+      setShowTimeline(false);
+    }
     setSidebar(true);
   };
   const [spot, setSpot] = useState<{ view: FileView; place: Place } | null>(null);
@@ -1250,6 +1255,9 @@ function Workspace({
           ) : (
             <EntryList
               entries={overview.entries}
+              modules={overview.modules}
+              tab={entryTab}
+              onTab={setEntryTab}
               hidden={hidden}
               onOpen={(entry) => void openSlice(entry.id, entry.name)}
             />

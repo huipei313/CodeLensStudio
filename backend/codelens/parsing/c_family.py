@@ -39,6 +39,25 @@ _FIRST_ARG_WRITERS = {
 
 _IDENTIFIER = re.compile(rb"[A-Za-z_]\w*")
 _CALL_IN_TEXT = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+_POLL_COND = re.compile(
+    r"->|\b(?:FLAG|SR|ISR|STATUS|BUSY|RDY|READY)\b|GetFlag|GetState|GetStatus|IsActiveFlag",
+    re.IGNORECASE,
+)
+_TIMEOUT_HINT = re.compile(
+    r"(?i)\b(?:timeout|tick|cnt|count|retry|retries|limit|deadline|elapsed|expire)\b|GetTick|\+\+|--|<=|>=|(?<!<)<(?!<)|(?<![->])>(?!>)"
+)
+_TRACKED_STATUS_CALL = re.compile(
+    r"^(?:HAL_(?:UART|USART|LPUART|SPI|I2C|FMPI2C|SMBUS|I2S|SAI|CAN|FDCAN|QSPI|OSPI|SD|MMC|NAND|FLASH|ADC|DAC|TIM|DMA|RTC|CRC|RNG|CRYP|HASH|IWDG|WWDG|PWR|RCC|ETH|PCD|HCD|SDRAM|SRAM|NOR)\w*_"
+    r"(?:Init|DeInit|Start|Stop|Transmit|Receive|TransmitReceive|Read|Write|ReadBlocks|WriteBlocks|Mem_Read|Mem_Write|Program|Erase|Config\w*|Calibration_Start|PollFor\w*|Set\w*)"
+    r"|xQueue(?:Send|SendToBack|SendToFront|Receive|Overwrite)"
+    r"|xSemaphore(?:Take|Give)"
+    r"|os(?:Mutex|Semaphore|MessageQueue)(?:Acquire|Release|Put|Get)"
+    r"|fopen|fread|fwrite|fseek|remove|rename)$"
+)
+_LOWER_IDENT = re.compile(r"\b[A-Za-z_]*[a-z][A-Za-z0-9_]*\b")
+_ZERO_EXIT_COND = re.compile(
+    r"^\(*\s*(?:!\s*([A-Za-z_][\w.>\-\[\]]*)|([A-Za-z_][\w.>\-\[\]]*)\s*(?:==|<=)\s*0[uUlLfF.]*|0[uUlLfF.]*\s*(?:==|>=)\s*([A-Za-z_][\w.>\-\[\]]*))\s*\)*$"
+)
 _C_KEYWORDS = {
     "if", "for", "while", "switch", "return", "sizeof", "do", "else", "case", "defined", "void", "int",
     "char", "float", "double", "long", "short", "unsigned", "signed", "struct", "union", "enum", "const",
@@ -64,9 +83,11 @@ class _Body:
 
     calls: list[dict] = field(default_factory=list)
     accesses: list[dict] = field(default_factory=list)
+    checks: list[dict] = field(default_factory=list)
     seen: set[tuple] = field(default_factory=set)
     scopes: list[dict[str, str]] = field(default_factory=list)
     guards: list[list] = field(default_factory=list)
+    zero_checked: set[str] = field(default_factory=set)
     critical: int = 0
     dead: bool = False
     superloop: bool = False
@@ -511,6 +532,7 @@ class CFamilyExtractor:
                 "doc": self._leading_comment(start_node),
                 "calls": body.calls,
                 "accesses": body.accesses,
+                "checks": body.checks,
                 "superloop": body.has_superloop,
             }
         )
@@ -535,6 +557,7 @@ class CFamilyExtractor:
     def _block(self, children: list[Node], body: _Body) -> None:
         """Visit sibling statements in order, tracking code made unreachable by a jump."""
         outer_dead = body.dead
+        saved_checked = set(body.zero_checked)
         for child in children:
             if child.type in ("labeled_statement", "case_statement"):
                 body.dead = outer_dead
@@ -542,6 +565,7 @@ class CFamilyExtractor:
             if child.type in _JUMPS:
                 body.dead = True
         body.dead = outer_dead
+        body.zero_checked = saved_checked
 
     def _branch(self, node: Node | None, guard: list, body: _Body) -> None:
         if node is None:
@@ -571,27 +595,40 @@ class CFamilyExtractor:
             self._expression(condition, body)
             text = _squash(self.text(condition).strip()[1:-1] if condition is not None else "", 120)
             line = self.line(node)
+            consequence = node.child_by_field_name("consequence")
             if condition is None or not _FALSE_LITERAL.match(self.masked_text(condition)):
-                self._branch(node.child_by_field_name("consequence"), ["if", text, line], body)
+                self._branch(consequence, ["if", text, line], body)
             alternative = node.child_by_field_name("alternative")
             if alternative is not None:
                 inner = alternative.named_children[-1] if alternative.type == "else_clause" else alternative
                 self._branch(inner, ["else", text, line], body)
+            elif (
+                consequence is not None
+                and self._always_exits(consequence)
+                and (zero_var := self._zero_guard_target(text))
+            ):
+                body.zero_checked.add(zero_var)
         elif kind == "while_statement":
             condition = node.child_by_field_name("condition")
             self._expression(condition, body)
             endless = condition is not None and bool(_TRUE_LITERAL.match(self.masked_text(condition)))
             text = _squash(self.text(condition).strip()[1:-1], 120)
-            self._loop(node.child_by_field_name("body"), ["while", text, self.line(node)], endless, body)
+            loop_body = node.child_by_field_name("body")
+            if not endless and loop_body is not None:
+                self._check_busy_wait(self.line(node), text, loop_body, body)
+            self._loop(loop_body, ["while", text, self.line(node)], endless, body)
         elif kind == "do_statement":
             condition = node.child_by_field_name("condition")
             condition_text = self.masked_text(condition)
             text = _squash(self.text(condition).strip()[1:-1], 120)
+            loop_body = node.child_by_field_name("body")
             if _FALSE_LITERAL.match(condition_text):
-                self._statement(node.child_by_field_name("body"), body)
+                self._statement(loop_body, body)
             else:
                 endless = bool(_TRUE_LITERAL.match(condition_text))
-                self._loop(node.child_by_field_name("body"), ["do-while", text, self.line(node)], endless, body)
+                if not endless and loop_body is not None:
+                    self._check_busy_wait(self.line(node), text, loop_body, body)
+                self._loop(loop_body, ["do-while", text, self.line(node)], endless, body)
             self._expression(condition, body)
         elif kind == "for_statement":
             body.scopes.append({})
@@ -617,8 +654,12 @@ class CFamilyExtractor:
         elif kind == "switch_statement":
             condition = node.child_by_field_name("condition")
             self._expression(condition, body)
-            body.guards.append(["switch", _squash(self.text(condition).strip()[1:-1], 120), self.line(node)])
-            self._statement(node.child_by_field_name("body"), body)
+            switch_text = _squash(self.text(condition).strip()[1:-1], 120) if condition is not None else ""
+            switch_body = node.child_by_field_name("body")
+            if switch_body is not None:
+                self._check_switch_default(self.line(node), switch_text, switch_body, body)
+            body.guards.append(["switch", switch_text, self.line(node)])
+            self._statement(switch_body, body)
             body.guards.pop()
         elif kind == "case_statement":
             value = node.child_by_field_name("value")
@@ -650,6 +691,8 @@ class CFamilyExtractor:
         elif kind == "catch_clause":
             self._branch(node.child_by_field_name("body"), ["catch", "", self.line(node)], body)
         elif kind in _JUMPS or kind in ("expression_statement", "labeled_statement", "try_statement", "else_clause"):
+            if kind == "expression_statement" and node.named_child_count == 1 and node.named_children[0].type == "call_expression":
+                self._check_unchecked_call(node.named_children[0], body)
             for child in node.named_children:
                 if child.type.endswith(("statement", "clause")):
                     self._statement(child, body)
@@ -706,8 +749,38 @@ class CFamilyExtractor:
             right = node.child_by_field_name("right")
             operator = node.child_by_field_name("operator")
             self._expression(right, body)
+            if operator is not None and operator.type in ("/=", "%="):
+                self._check_division(self.line(node), operator.type, right, body)
             self._access(left, "w" if operator is None or operator.type == "=" else "rw", body)
             self._remember_function_pointer(left, right)
+        elif kind == "binary_expression":
+            operator = node.child_by_field_name("operator")
+            left = node.child_by_field_name("left")
+            right = node.child_by_field_name("right")
+            op_text = operator.type if operator is not None else ""
+            if op_text == "&&" and left is not None:
+                cond_text = _squash(self.text(left), 120)
+                self._expression(left, body)
+                body.guards.append(["if", cond_text, self.line(node)])
+                self._expression(right, body)
+                body.guards.pop()
+                return
+            self._expression(left, body)
+            self._expression(right, body)
+            if op_text in ("/", "%"):
+                self._check_division(self.line(node), op_text, right, body)
+        elif kind == "conditional_expression":
+            condition = node.child_by_field_name("condition")
+            consequence = node.child_by_field_name("consequence")
+            alternative = node.child_by_field_name("alternative")
+            cond_text = _squash(self.text(condition), 120) if condition is not None else ""
+            self._expression(condition, body)
+            body.guards.append(["if", cond_text, self.line(node)])
+            self._expression(consequence, body)
+            body.guards.pop()
+            body.guards.append(["else", cond_text, self.line(node)])
+            self._expression(alternative, body)
+            body.guards.pop()
         elif kind == "update_expression":
             self._access(node.child_by_field_name("argument"), "rw", body)
         elif kind in ("field_expression", "subscript_expression"):
@@ -739,6 +812,122 @@ class CFamilyExtractor:
         else:
             for child in node.named_children:
                 self._expression(child, body)
+
+    # ---- functional code checks ---------------------------------------------------------------
+
+    @staticmethod
+    def _compact_expr(text: str) -> str:
+        return re.sub(r"\s+", "", text)
+
+    @staticmethod
+    def _always_exits(node: Node) -> bool:
+        if node.type in _JUMPS:
+            return True
+        if node.type == "compound_statement":
+            last = next((c for c in reversed(node.named_children) if c.type != "comment"), None)
+            return last is not None and last.type in _JUMPS
+        return False
+
+    @classmethod
+    def _zero_guard_target(cls, cond_text: str) -> str | None:
+        match = _ZERO_EXIT_COND.match(cond_text.strip())
+        if not match:
+            return None
+        ident = match.group(1) or match.group(2) or match.group(3)
+        return cls._compact_expr(ident) if ident else None
+
+    @staticmethod
+    def _has_exit_stmt(node: Node) -> bool:
+        stack = [node]
+        while stack:
+            current = stack.pop()
+            if current.type in ("break_statement", "return_statement", "goto_statement", "throw_statement"):
+                return True
+            if current.type not in ("switch_statement", "while_statement", "do_statement", "for_statement"):
+                stack.extend(current.named_children)
+        return False
+
+    def _check_busy_wait(self, line: int, cond_text: str, loop_body: Node, body: _Body) -> None:
+        if body.dead or not _POLL_COND.search(cond_text):
+            return
+        body_text = self.text(loop_body)
+        if _TIMEOUT_HINT.search(cond_text) or _TIMEOUT_HINT.search(body_text):
+            return
+        if self._has_exit_stmt(loop_body):
+            return
+        body.checks.append({"kind": "busy_wait", "line": line, "expr": _squash(cond_text, 80)})
+
+    def _check_switch_default(self, line: int, cond_text: str, switch_body: Node, body: _Body) -> None:
+        if body.dead:
+            return
+        explicit_cases = 0
+        has_default = False
+
+        def scan(container: Node) -> None:
+            nonlocal explicit_cases, has_default
+            for child in container.named_children:
+                if child.type == "case_statement":
+                    if child.child_by_field_name("value") is None:
+                        has_default = True
+                    else:
+                        explicit_cases += 1
+                elif child.type in ("preproc_ifdef", "preproc_if", "preproc_else", "preproc_elif", "preproc_elifdef"):
+                    scan(child)
+
+        scan(switch_body)
+        if explicit_cases >= 2 and not has_default:
+            body.checks.append(
+                {"kind": "switch_no_default", "line": line, "expr": _squash(cond_text, 60), "cases": explicit_cases}
+            )
+
+    def _check_unchecked_call(self, call_node: Node, body: _Body) -> None:
+        if body.dead:
+            return
+        callee_node = call_node.child_by_field_name("function")
+        if callee_node is None or callee_node.type != "identifier":
+            return
+        callee = self.masked_text(callee_node)
+        if _TRACKED_STATUS_CALL.match(callee):
+            body.checks.append({"kind": "unchecked_call", "line": self.line(call_node), "callee": callee})
+
+    def _is_divisor_guarded(self, divisor_compact: str, body: _Body) -> bool:
+        if divisor_compact in body.zero_checked:
+            return True
+        esc = re.escape(divisor_compact)
+        for kind, guard_text, _ in body.guards:
+            compact = self._compact_expr(guard_text)
+            if divisor_compact not in compact:
+                continue
+            if kind in ("if", "while", "do-while", "for") and re.search(
+                rf"(?:^|[&(]){esc}(?:!=0|>0|>=1|&&|$|\))|(?:0!=|0<){esc}|fabs[fl]?\({esc}\)|{esc}>\s*0",
+                compact,
+            ):
+                return True
+            if kind == "else" and re.search(
+                rf"(?:^|[&|(!])!{esc}(?:$|[&|)])|{esc}(?:==0|<=0)|(?:0==|0>=){esc}",
+                compact,
+            ):
+                return True
+        return False
+
+    def _check_division(self, line: int, op: str, right: Node | None, body: _Body) -> None:
+        if body.dead or right is None:
+            return
+        node = right
+        while node.type in ("parenthesized_expression", "cast_expression"):
+            inner = node.child_by_field_name("value") or (node.named_children[0] if node.named_children else None)
+            if inner is None:
+                return
+            node = inner
+        if node.type in ("number_literal", "char_literal", "sizeof_expression", "null", "true", "false"):
+            return
+        raw = self.text(node)
+        if not _LOWER_IDENT.search(raw):
+            return
+        compact = self._compact_expr(raw)
+        if not compact or self._is_divisor_guarded(compact, body):
+            return
+        body.checks.append({"kind": "division", "line": line, "op": op, "divisor": _squash(raw, 60)})
 
     def _remember_function_pointer(self, left: Node | None, right: Node | None) -> None:
         if left is None or right is None:

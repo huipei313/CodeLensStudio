@@ -169,3 +169,74 @@ def test_legacy_encoding_keeps_line_numbers(rtos):
     function = rtos.functions["App/sensor.c::Sensor_Report"]
     assert (function.facts["start"], function.facts["end"]) == (3, 5)
     assert "传感器上报" in function.facts["doc"]
+
+
+def test_functional_audit_rules_and_false_positive_guards():
+    source = """
+    void Power_Control_Loop(int mode, int adc_raw, int den, int vref) {
+        while (ADC1->SR & ADC_SR_EOC) {}
+        while (SPI1->SR & SPI_SR_BSY) {
+            if (--timeout == 0) break;
+        }
+        HAL_UART_Transmit(&huart1, buf, 4, 10);
+        (void)HAL_UART_Transmit(&huart1, buf, 4, 10);
+        if (HAL_SPI_Transmit(&hspi1, buf, 4, 10) != HAL_OK) {}
+        int bad_ratio = adc_raw / den;
+        int safe_const = adc_raw / 100;
+        int safe_macro = adc_raw / PWM_PERIOD;
+        int safe_cond = den != 0 ? adc_raw / den : 0;
+        if (vref > 0) {
+            int safe_if = adc_raw / vref;
+            (void)safe_if;
+        }
+        switch (mode) {
+            case 0: break;
+            case 1: break;
+        }
+        switch (mode) {
+            case 0: break;
+            case 1: break;
+            default: break;
+        }
+        (void)bad_ratio; (void)safe_const; (void)safe_macro; (void)safe_cond;
+    }
+
+    int Helper_Scale(int x) {
+        if (x == 0) return 0;
+        return 1000 / x;
+    }
+    """
+    graph = ProjectGraph({"Core/power.c": extract_facts(source, "c")}, NoiseClassifier())
+    report = run_audit(graph)
+    assert report["checked_functions"] == 2
+    functional = [f for f in report["findings"] if f["scope"] == "functional"]
+    by_rule = {}
+    for item in functional:
+        by_rule.setdefault(item["rule"], []).append(item)
+
+    assert len(by_rule["busy-wait-no-timeout"]) == 1
+    assert "ADC1->SR" in by_rule["busy-wait-no-timeout"][0]["title"]
+    assert len(by_rule["unchecked-status-call"]) == 1
+    assert "HAL_UART_Transmit" in by_rule["unchecked-status-call"][0]["title"]
+    assert len(by_rule["unguarded-division"]) == 1
+    assert "den" in by_rule["unguarded-division"][0]["title"]
+    assert len(by_rule["switch-missing-default"]) == 1
+    assert "mode" in by_rule["switch-missing-default"][0]["title"]
+    assert report["scopes"]["functional"] == 4
+
+
+def test_functional_modules_view_groups_and_classifies_functions(firmware):
+    from codelens import views
+
+    mods = views.modules(firmware)
+    by_file = {m["file"]: m for m in mods}
+    # Entry points (main, TIM1_IRQHandler, ADC_IRQHandler, callback) must not appear under modules.
+    all_names = {fn["name"] for m in mods for fn in m["functions"]}
+    assert "main" not in all_names
+    assert "TIM1_IRQHandler" not in all_names
+    assert "Control_Step" in all_names
+    assert "Log_Value" in all_names
+    assert all(not fn["noise"] for m in mods for fn in m["functions"])
+    control = next(fn for fn in by_file["Core/control.c"]["functions"] if fn["name"] == "Control_Step")
+    assert control["role"] == "core"
+    assert "isr" in control["sides"]

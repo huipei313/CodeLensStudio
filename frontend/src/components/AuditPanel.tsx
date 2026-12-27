@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { baseName, RULE_LABEL, SEVERITY_LABEL } from '../labels';
 import type { Audit, Finding, FindingAccess, Place } from '../types';
+
+type ScopeFilter = 'all' | 'isr' | 'functional';
 
 interface Props {
   audit: Audit;
@@ -10,22 +12,46 @@ interface Props {
 }
 
 export function AuditPanel({ audit, selected, onSelect, go }: Props) {
+  const [scope, setScope] = useState<ScopeFilter>('all');
   const [rule, setRule] = useState('');
-  const rules = [...new Set(audit.findings.map((f) => f.rule))];
-  const shown = audit.findings.filter((f) => !rule || f.rule === rule);
+
+  const scopedFindings = useMemo(
+    () => audit.findings.filter((f) => scope === 'all' || (f.scope ?? 'isr') === scope),
+    [audit.findings, scope],
+  );
+  const rules = useMemo(() => [...new Set(scopedFindings.map((f) => f.rule))], [scopedFindings]);
+  const activeRule = rules.includes(rule) ? rule : '';
+  const shown = useMemo(
+    () => scopedFindings.filter((f) => !activeRule || f.rule === activeRule),
+    [scopedFindings, activeRule],
+  );
+  const isrCount = audit.scopes?.isr ?? audit.findings.filter((f) => (f.scope ?? 'isr') === 'isr').length;
+  const funcCount = audit.scopes?.functional ?? audit.findings.filter((f) => f.scope === 'functional').length;
 
   return (
     <>
       <div className="audit-summary">
         <p>
-          检查了 {audit.isr_entries} 个中断入口和 {audit.thread_entries} 个主循环或任务入口。
+          检查了 {audit.isr_entries} 个中断入口、{audit.thread_entries} 个主循环/任务入口
+          {audit.checked_functions !== undefined ? `，以及 ${audit.checked_functions} 个业务函数` : ''}。
         </p>
+        <div className="segmented audit-scope" role="group" aria-label="按审计类别筛选">
+          <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
+            全部 ({audit.findings.length})
+          </button>
+          <button type="button" aria-pressed={scope === 'isr'} onClick={() => setScope('isr')}>
+            中断并发 ({isrCount})
+          </button>
+          <button type="button" aria-pressed={scope === 'functional'} onClick={() => setScope('functional')}>
+            功能代码 ({funcCount})
+          </button>
+        </div>
         {rules.length > 1 && (
-          <select value={rule} onChange={(event) => setRule(event.target.value)} aria-label="按规则筛选">
-            <option value="">全部规则（{audit.findings.length}）</option>
+          <select value={activeRule} onChange={(event) => setRule(event.target.value)} aria-label="按规则筛选">
+            <option value="">全部规则（{scopedFindings.length}）</option>
             {rules.map((id) => (
               <option key={id} value={id}>
-                {RULE_LABEL[id] ?? id}（{audit.findings.filter((f) => f.rule === id).length}）
+                {RULE_LABEL[id] ?? id}（{scopedFindings.filter((f) => f.rule === id).length}）
               </option>
             ))}
           </select>
@@ -34,7 +60,9 @@ export function AuditPanel({ audit, selected, onSelect, go }: Props) {
       <div className="scroll">
         {shown.length === 0 && (
           <p className="empty">
-            {audit.isr_entries === 0 ? '没有识别到中断入口，因此没有可检查的中断上下文。' : '没有发现风险点。'}
+            {scope === 'isr' && audit.isr_entries === 0
+              ? '没有识别到中断入口，因此没有可检查的中断上下文。'
+              : '没有发现风险点。'}
           </p>
         )}
         {shown.map((finding) => (
@@ -66,6 +94,7 @@ function FindingCard(props: { finding: Finding; open: boolean; onToggle: () => v
         <span className="grow">
           <span className="finding-title">{finding.title}</span>
           <span className="sub clip">
+            {finding.scope === 'functional' ? '功能代码 · ' : ''}
             {baseName(finding.file)}:{finding.line}
             {finding.inferred && ' · 依据推断的调用关系'}
           </span>

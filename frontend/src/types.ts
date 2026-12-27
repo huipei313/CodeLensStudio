@@ -61,6 +61,23 @@ export interface NoiseRule extends CustomRule {
   id: string;
 }
 
+export interface ModuleFunction extends FunctionRef {
+  lines: number;
+  reach: number;
+  role: 'core' | 'helper' | 'init';
+  sides: Side[];
+  callers: number;
+  doc: string;
+}
+
+export interface FeatureModule {
+  file: string;
+  core_count: number;
+  total_count: number;
+  core_lines: number;
+  functions: ModuleFunction[];
+}
+
 export interface Overview {
   project: Project;
   stats: {
@@ -77,6 +94,7 @@ export interface Overview {
   };
   noise: { settings: NoiseSettings; categories: Record<string, string>; rules: NoiseRule[] };
   entries: Entry[];
+  modules: FeatureModule[];
   audit: Record<Severity, number>;
 }
 
@@ -224,6 +242,7 @@ export interface FindingAccess {
 export interface Finding {
   id: string;
   rule: string;
+  scope?: 'isr' | 'functional';
   severity: Severity;
   title: string;
   message: string;
@@ -241,8 +260,10 @@ export interface Finding {
 export interface Audit {
   findings: Finding[];
   counts: Record<Severity, number>;
+  scopes?: { isr: number; functional: number };
   isr_entries: number;
   thread_entries: number;
+  checked_functions?: number;
 }
 
 export interface SearchHit {

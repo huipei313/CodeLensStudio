@@ -1,48 +1,159 @@
-import { useEffect, useRef, useState } from 'react';
-import { baseName, guardText, kindTone } from '../labels';
-import type { Entry, Slice, SliceNode } from '../types';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { baseName, folderName, guardText, kindTone } from '../labels';
+import type { Entry, FeatureModule, ModuleFunction, Slice, SliceNode } from '../types';
 import { Icon } from './Icon';
 
 interface ListProps {
   entries: Entry[];
+  modules: FeatureModule[];
+  tab: 'entries' | 'modules';
+  onTab: (tab: 'entries' | 'modules') => void;
   hidden: ReadonlySet<string>;
-  onOpen: (entry: Entry) => void;
+  onOpen: (target: { id: string; name: string }) => void;
 }
 
-export function EntryList({ entries, hidden, onOpen }: ListProps) {
+export function EntryList({ entries, modules, tab, onTab, hidden, onOpen }: ListProps) {
   const visible = entries.filter((entry) => !(entry.noise && hidden.has(entry.noise)));
   const groups = new Map<string, Entry[]>();
   for (const entry of visible) groups.set(entry.kind_label, [...(groups.get(entry.kind_label) ?? []), entry]);
+  const totalFunctions = modules.reduce((sum, mod) => sum + mod.total_count, 0);
 
-  if (visible.length === 0) {
-    return <p className="empty">没有找到程序入口。可以用上方搜索打开任意函数，再从它生成切片。</p>;
-  }
   return (
-    <div className="scroll">
-      {[...groups].map(([label, items]) => (
-        <section key={label}>
-          <h3 className="group">
-            {label}
-            <span>{items.length}</span>
-          </h3>
-          {items.map((entry) => (
-            <button type="button" key={entry.id} className="row entry" onClick={() => onOpen(entry)}>
-              <span className={`dot ${kindTone(entry.kind)}`} />
-              <span className="grow">
-                <span className="mono clip">{entry.name}</span>
-                <span className="sub clip">
-                  {entry.detail}
-                  {entry.triggered_by.length > 0 && ` · 由 ${entry.triggered_by.map((t) => t.name).join('、')} 触发`}
-                </span>
-              </span>
-              <span className="count" title="从这里可达的用户函数数量">
-                {entry.reach}
-              </span>
-            </button>
-          ))}
-        </section>
-      ))}
-    </div>
+    <>
+      <div className="entry-tabs">
+        <div className="segmented" role="tablist" aria-label="主干分类">
+          <button type="button" role="tab" aria-selected={tab === 'entries'} onClick={() => onTab('entries')}>
+            执行入口 ({visible.length})
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'modules'} onClick={() => onTab('modules')}>
+            功能模块 ({totalFunctions})
+          </button>
+        </div>
+      </div>
+      {tab === 'entries' ? (
+        <div className="scroll">
+          {visible.length === 0 ? (
+            <p className="empty">没有找到程序入口。可以切换到“功能模块”打开任意核心业务函数生成切片。</p>
+          ) : (
+            [...groups].map(([label, items]) => (
+              <section key={label}>
+                <h3 className="group">
+                  {label}
+                  <span>{items.length}</span>
+                </h3>
+                {items.map((entry) => (
+                  <button type="button" key={entry.id} className="row entry" onClick={() => onOpen(entry)}>
+                    <span className={`dot ${kindTone(entry.kind)}`} />
+                    <span className="grow">
+                      <span className="mono clip">{entry.name}</span>
+                      <span className="sub clip">
+                        {entry.detail}
+                        {entry.triggered_by.length > 0 && ` · 由 ${entry.triggered_by.map((t) => t.name).join('、')} 触发`}
+                      </span>
+                    </span>
+                    <span className="count" title="从这里可达的用户函数数量">
+                      {entry.reach}
+                    </span>
+                  </button>
+                ))}
+              </section>
+            ))
+          )}
+        </div>
+      ) : (
+        <ModuleList modules={modules} onOpen={onOpen} />
+      )}
+    </>
+  );
+}
+
+function ModuleList({ modules, onOpen }: { modules: FeatureModule[]; onOpen: (fn: ModuleFunction) => void }) {
+  const [query, setQuery] = useState('');
+  const hasCore = useMemo(() => modules.some((mod) => mod.core_count > 0), [modules]);
+  const [showAll, setShowAll] = useState(!hasCore);
+  const needle = query.trim().toLowerCase();
+
+  const filtered = useMemo(() => {
+    const out: { module: FeatureModule; functions: ModuleFunction[] }[] = [];
+    for (const mod of modules) {
+      const fns = mod.functions.filter((fn) => {
+        if (!showAll && !needle && fn.role !== 'core') return false;
+        if (!needle) return true;
+        return (
+          fn.name.toLowerCase().includes(needle) ||
+          mod.file.toLowerCase().includes(needle) ||
+          fn.doc.toLowerCase().includes(needle)
+        );
+      });
+      if (fns.length > 0) out.push({ module: mod, functions: fns });
+    }
+    return out;
+  }, [modules, needle, showAll]);
+
+  return (
+    <>
+      <div className="module-tools">
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="筛选功能函数或文件…"
+          aria-label="筛选功能模块"
+          spellCheck={false}
+        />
+        {hasCore && !needle && (
+          <label className="switch">
+            <input type="checkbox" checked={showAll} onChange={(event) => setShowAll(event.target.checked)} />
+            <span>含初始化/辅助</span>
+          </label>
+        )}
+      </div>
+      <div className="scroll">
+        {filtered.length === 0 ? (
+          <p className="empty">
+            {modules.length === 0 ? '没有找到非入口的业务函数。' : '没有匹配的功能函数。'}
+          </p>
+        ) : (
+          filtered.map(({ module, functions }) => {
+            const dir = folderName(module.file);
+            return (
+              <details key={module.file} className="module-group" open>
+                <summary className="module-head" title={module.file}>
+                  <span className="mono clip grow">{baseName(module.file)}</span>
+                  {dir && <span className="sub clip module-dir">{dir}</span>}
+                  <span className="count">{functions.length}</span>
+                </summary>
+                {functions.map((fn) => {
+                  const isr = fn.sides.includes('isr');
+                  const thread = fn.sides.includes('thread');
+                  const dot = isr ? 'isr' : thread ? 'thread' : '';
+                  const sideTag = isr && thread ? '双上下文' : isr ? '中断' : thread ? '主循环' : '';
+                  return (
+                    <button type="button" key={fn.id} className="row entry" onClick={() => onOpen(fn)}>
+                      <span className={`dot${dot ? ` ${dot}` : ''}`} />
+                      <span className="grow">
+                        <span className="step-title">
+                          <span className="mono clip">{fn.name}</span>
+                          {sideTag && <span className="tag">{sideTag}</span>}
+                          {fn.role === 'init' && <span className="tag">初始化</span>}
+                          {fn.role !== 'init' && fn.callers === 0 && <span className="tag inferred">未调用</span>}
+                        </span>
+                        <span className="sub clip">
+                          {fn.doc || `第 ${fn.start}–${fn.end} 行 · ${fn.lines} 行`}
+                        </span>
+                      </span>
+                      <span className="count" title="从这里可达的用户函数数量">
+                        {fn.reach}
+                      </span>
+                    </button>
+                  );
+                })}
+              </details>
+            );
+          })
+        )}
+      </div>
+    </>
   );
 }
 

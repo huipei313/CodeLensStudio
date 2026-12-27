@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import sys
 
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 
 _ASM_COMMENT = re.compile(r"/\*.*?\*/|[;@][^\n]*|//[^\n]*", re.DOTALL)
 _ASM_VECTOR = re.compile(r"^\s*(?:\w+:?\s+)?(?:DCD|DC32|\.word|\.long)\s+([A-Za-z_]\w*)", re.MULTILINE | re.IGNORECASE)

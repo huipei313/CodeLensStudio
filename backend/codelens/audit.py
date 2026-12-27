@@ -97,16 +97,26 @@ def run_audit(graph: ProjectGraph) -> dict:
         if e.noise is None and e.kind in ISR_KINDS and not (e.kind == "callback" and e.triggered_by)
     ]
     thread_entries = [e for e in graph.entries if e.noise is None and e.kind in ("main", "task", "timer")]
-    findings = _shared_variables(graph, isr_entries, thread_entries) + _unsafe_calls(graph, isr_entries)
+    findings = (
+        _shared_variables(graph, isr_entries, thread_entries)
+        + _unsafe_calls(graph, isr_entries)
+        + _functional_checks(graph)
+    )
     findings.sort(key=lambda f: (SEVERITY_ORDER[f["severity"]], f["rule"], f["file"], f["line"]))
     for index, finding in enumerate(findings):
         finding["id"] = f"F{index + 1:03d}"
     counts = {level: sum(f["severity"] == level for f in findings) for level in SEVERITY_ORDER}
+    scopes = {
+        "isr": sum(f.get("scope") == "isr" for f in findings),
+        "functional": sum(f.get("scope") == "functional" for f in findings),
+    }
     return {
         "findings": findings,
         "counts": counts,
+        "scopes": scopes,
         "isr_entries": len(isr_entries),
         "thread_entries": len(thread_entries),
+        "checked_functions": sum(f.noise is None for f in graph.functions.values()),
     }
 
 
@@ -203,6 +213,7 @@ def _judge(graph: ProjectGraph, variable: Variable, path: str, accesses: list[di
     info = graph.field_info(variable, path)
     label = variable.facts["name"] + (f".{path}" if path else "")
     common = {
+        "scope": "isr",
         "file": variable.file,
         "line": variable.facts["line"],
         "variable": {
@@ -325,6 +336,7 @@ def _record_unsafe(graph, findings, entry, state, edge, api, parents) -> None:
     via = f"（经宏 {edge.via_macro}）" if edge.via_macro else ""
     findings[key] = {
         "rule": "isr-unsafe-call",
+        "scope": "isr",
         "severity": api.severity,
         "title": f"中断上下文调用 {edge.callee}{via}",
         "message": api.reason,
@@ -338,3 +350,78 @@ def _record_unsafe(graph, findings, entry, state, edge, api, parents) -> None:
         "chain": chain,
         "inferred": inferred,
     }
+
+
+# ---- functional code checks ------------------------------------------------------------------------
+
+
+def _functional_checks(graph: ProjectGraph) -> list[dict]:
+    findings: list[dict] = []
+    seen_divisions: set[tuple[str, str]] = set()
+    for function in graph.functions.values():
+        if function.noise is not None:
+            continue
+        for item in function.facts.get("checks", ()):
+            kind = item["kind"]
+            line = item["line"]
+            base = {
+                "scope": "functional",
+                "file": function.file,
+                "line": line,
+                "function": function.id,
+                "inferred": False,
+            }
+            if kind == "busy_wait":
+                expr = item["expr"]
+                findings.append(
+                    {
+                        **base,
+                        "rule": "busy-wait-no-timeout",
+                        "severity": "high",
+                        "title": f"轮询等待 {expr} 缺少超时退出",
+                        "message": f"函数 {function.name} 中的循环持续等待硬件状态或标志，循环条件和函数体内均未发现超时计数或退出分支；一旦外设异常或信号未到达，程序将永久卡死。",
+                        "suggestion": "增加基于系统节拍或递减计数的超时判断，并在超时后执行复位、置故障标志或安全降级。",
+                    }
+                )
+            elif kind == "unchecked_call":
+                callee = item["callee"]
+                findings.append(
+                    {
+                        **base,
+                        "rule": "unchecked-status-call",
+                        "severity": "medium",
+                        "title": f"未检查 {callee} 的返回状态",
+                        "message": f"函数 {function.name} 调用了返回执行状态的接口 {callee}，但直接丢弃了返回值；初始化失败、总线忙或通信超时时可能被静默忽略。",
+                        "suggestion": "检查返回值（如 != HAL_OK 或错误码）并做错误处理；如确属有意忽略，可显式强转为 (void) 以表明意图。",
+                    }
+                )
+            elif kind == "division":
+                divisor = item["divisor"]
+                dedup = (function.id, re.sub(r"\s+", "", divisor))
+                if dedup in seen_divisions:
+                    continue
+                seen_divisions.add(dedup)
+                op_label = "取模" if item["op"] in ("%", "%=") else "除法"
+                findings.append(
+                    {
+                        **base,
+                        "rule": "unguarded-division",
+                        "severity": "medium",
+                        "title": f"{op_label}运算未见对 {divisor} 的零值保护",
+                        "message": f"函数 {function.name} 对 {divisor} 执行{op_label}运算，所在条件分支与前置早退检查中未见判零保护；异常采样或未初始化参数可能触发除零异常或产生 NaN/Inf。",
+                        "suggestion": "在运算前检查分母是否为零（浮点建议检查 |x| < epsilon），并在异常时返回安全默认值或限幅。",
+                    }
+                )
+            elif kind == "switch_no_default":
+                expr = item["expr"]
+                findings.append(
+                    {
+                        **base,
+                        "rule": "switch-missing-default",
+                        "severity": "low",
+                        "title": f"switch ({expr}) 缺少 default 兜底分支",
+                        "message": f"函数 {function.name} 的 switch 包含 {item['cases']} 个 case 分支，但没有 default 兜底；当状态变量越界、受噪声干扰或新增枚举值时可能静默跳过处理。",
+                        "suggestion": "补充 default 分支以进入安全状态、保持受控输出或记录故障日志。",
+                    }
+                )
+    return findings
