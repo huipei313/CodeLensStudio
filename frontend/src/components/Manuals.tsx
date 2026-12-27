@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { request, send } from '../api';
 import { baseName } from '../labels';
 import type { Anchor, PageRect, Place } from '../types';
+import { confirmAction } from './Overlays';
 import '../manuals.css';
 
 const PdfPage = lazy(() => import('./PdfPage'));
@@ -35,7 +36,11 @@ export function Manuals({ pid, visible, target, anchors, onAnchors, jump, go }: 
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
+  const [everVisible, setEverVisible] = useState(visible);
   const ticket = useRef(0);
+  useEffect(() => {
+    if (visible) setEverVisible(true);
+  }, [visible]);
   const doc = library.find((m) => m.id === id);
   const pins = anchors.filter((pin) => pin.manual === id);
   const pagePins = pins.filter((pin) => pin.page === page);
@@ -86,7 +91,15 @@ export function Manuals({ pid, visible, target, anchors, onAnchors, jump, go }: 
     } catch (reason) { report(reason); } finally { setBusy(''); }
   };
   const detach = async () => {
-    if (!doc || !confirm(`卸载 ${doc.name} 并删除它的 ${pins.length} 个锚点？原 PDF 保持不变。`)) return;
+    if (!doc) return;
+    const yes = await confirmAction({
+      title: `卸载 ${doc.name}`,
+      message: `卸载 ${doc.name} 并删除它的 ${pins.length} 个锚点？原 PDF 保持不变。`,
+      action: '卸载',
+      danger: true,
+    });
+    if (!yes) return;
+    setError('');
     setBusy('正在卸载…');
     try {
       await send('DELETE', `${base}/${id}`);
@@ -106,7 +119,11 @@ export function Manuals({ pid, visible, target, anchors, onAnchors, jump, go }: 
       setResults(data);
       if (data.results.length) show(data.results[0].page, null, data.results[0].rects[0]);
       setOpen(true);
-    } catch (reason) { report(reason); } finally { setBusy(''); }
+    } catch (reason) {
+      if (requestId === ticket.current) report(reason);
+    } finally {
+      if (requestId === ticket.current) setBusy('');
+    }
   };
   const add = async () => {
     if (!target) return;
@@ -119,7 +136,14 @@ export function Manuals({ pid, visible, target, anchors, onAnchors, jump, go }: 
     } catch (reason) { report(reason); } finally { setBusy(''); }
   };
   const remove = async (key: string) => {
-    if (!confirm('移除此锚点及其摘录？')) return;
+    const yes = await confirmAction({
+      title: '移除锚点',
+      message: '移除此锚点及其摘录？',
+      action: '移除',
+      danger: true,
+    });
+    if (!yes) return;
+    setError('');
     setBusy('正在移除…');
     try {
       await send('DELETE', `${base}/anchors/${key}`);
@@ -179,7 +203,7 @@ export function Manuals({ pid, visible, target, anchors, onAnchors, jump, go }: 
         </>}
       </div>
       {doc && <>
-        {visible && <Suspense fallback={<p className="empty">加载阅读器…</p>}>
+        {everVisible && <Suspense fallback={<p className="empty">加载阅读器…</p>}>
           <PdfPage key={doc.id} url={`${base}/${doc.id}/content`} page={page} zoom={zoom} pins={pagePins} hits={hits}
             rect={rect} active={active} select={(box) => {setRect(box); setActive(null);}} go={go} />
         </Suspense>}

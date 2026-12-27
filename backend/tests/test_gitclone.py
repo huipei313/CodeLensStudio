@@ -102,3 +102,58 @@ def test_github_import_through_the_api(client, origin, monkeypatch):
     assert (project["name"], project["kind"], len(project["revision"])) == ("owner/repo", "github", 40)
     assert client.delete(f"/api/projects/{project['id']}").status_code == 204
     assert client.post("/api/projects/github", json={"url": "https://example.com/a/b"}).status_code == 400
+
+
+def test_branch_directory_avoids_slash_hyphen_collision():
+    assert RepoRef("o", "r", "feat/a").directory != RepoRef("o", "r", "feat-a").directory
+    assert RepoRef("o", "r", "main").directory == "o__r__main"
+    assert RepoRef("o", "r").directory == "o__r"
+
+
+def test_empty_repo_is_rejected_without_destroying_existing_cache(tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    ref = RepoRef("o", "r")
+    existing = cache / ref.directory
+    existing.mkdir()
+    (existing / "keep.c").write_text("int ok;\n")
+
+    def fake_run(args, timeout):
+        if "rev-parse" in args:
+            return 128, "fatal: ambiguous argument 'HEAD'"
+        return 0, ""
+
+    monkeypatch.setattr(gitclone, "_run", fake_run)
+    with pytest.raises(CodeLensError, match="没有任何提交"):
+        clone(ref, cache, backoff=0)
+    assert (existing / "keep.c").exists()
+
+
+def test_os_replace_failure_restores_previous_cache(tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    ref = RepoRef("o", "r")
+    existing = cache / ref.directory
+    existing.mkdir()
+    (existing / "keep.c").write_text("int ok;\n")
+
+    def fake_run(args, timeout):
+        if "clone" in args:
+            staging = gitclone.Path(args[-1])
+            (staging / ".git").mkdir(parents=True)
+            (staging / "new.c").write_text("int new;\n")
+            return 0, ""
+        return 0, "a" * 40 + "\n"
+
+    real_replace = gitclone.os.replace
+
+    def flaky_replace(src, dst):
+        if gitclone.Path(dst) == existing and gitclone.Path(src).name.startswith(".tmp-"):
+            raise PermissionError("locked")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(gitclone, "_run", fake_run)
+    monkeypatch.setattr(gitclone.os, "replace", flaky_replace)
+    with pytest.raises(CodeLensError, match="无法更新本地克隆缓存"):
+        clone(ref, cache, backoff=0)
+    assert (existing / "keep.c").exists()

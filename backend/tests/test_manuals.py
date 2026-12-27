@@ -135,3 +135,11 @@ def test_limit_and_no_partial_file(client, firmware_id, tmp_path, monkeypatch):
     url = f"/api/projects/{firmware_id}/manuals"
     assert client.post(url, params={"name": "doc.pdf"}, content=MANUAL.read_bytes()).status_code == 413
     assert not list((tmp_path / "home" / "manuals").iterdir())
+
+
+def test_zero_size_page_rect_normalisation():
+    class FakePage:
+        rect = pdf.Rect(0, 0, 0, 0)
+        rotation_matrix = pdf.Matrix(1, 0, 0, 1, 0, 0)
+
+    assert manuals._normalised(FakePage(), pdf.Rect(0, 0, 0, 0)) == [0, 0, 0, 0]

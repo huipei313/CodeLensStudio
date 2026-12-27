@@ -14,10 +14,23 @@ $dist = Join-Path $root 'dist'
 $source = Join-Path $PSScriptRoot 'installer'
 
 function Invoke-Tool([string]$Command, [string[]]$Arguments) {
+    if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) {
+        throw "$Command was not found."
+    }
+    $accessToken = $env:CODELENS_ACCESS_TOKEN
+    $aiKey = $env:CODELENS_AI_API_KEY
     # Tools report progress on stderr, which PowerShell 5.1 would treat as a failure when redirected.
     $ErrorActionPreference = 'Continue'
-    & $Command @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "$Command failed with exit code $LASTEXITCODE." }
+    try {
+        $env:CODELENS_ACCESS_TOKEN = $null
+        $env:CODELENS_AI_API_KEY = $null
+        & $Command @Arguments
+        if ($LASTEXITCODE -ne 0) { throw "$Command failed with exit code $LASTEXITCODE." }
+    }
+    finally {
+        $env:CODELENS_ACCESS_TOKEN = $accessToken
+        $env:CODELENS_AI_API_KEY = $aiKey
+    }
 }
 
 $versionLine = Get-Content (Join-Path $backend 'codelens\__init__.py') | Select-String '__version__ = "(\d+\.\d+\.\d+)"'

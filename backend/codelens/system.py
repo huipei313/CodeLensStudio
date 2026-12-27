@@ -78,7 +78,14 @@ def _usage(path: Path) -> tuple[int, int]:
     """Bytes and files below a path. Files can disappear while other requests run."""
     if path.is_file():
         related = [path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")]
-        return sum(p.stat().st_size for p in related if p.exists()), 1
+        total = 0
+        for p in related:
+            try:
+                if p.exists():
+                    total += p.stat().st_size
+            except OSError:
+                continue
+        return total, 1
     size = files = 0
     for folder, _, names in os.walk(path):
         for name in names:
@@ -128,7 +135,8 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
         }
 
     @app.get("/api/system/storage")
-    def storage() -> list[dict]:
+    def storage(request: Request) -> list[dict]:
+        _require_local(request)
         found = []
         for name, label in _STORAGE:
             size, files = _usage(store.home / name)
@@ -136,12 +144,16 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
         return found
 
     @app.delete("/api/system/storage/assembly")
-    def clear_assembly() -> dict:
+    def clear_assembly(request: Request) -> dict:
         """Compile results are the only store that can be rebuilt offline at any time."""
+        _require_local(request)
         removed = 0
         for path in (store.home / "assembly").glob("*.json"):
-            path.unlink(missing_ok=True)
-            removed += 1
+            try:
+                path.unlink(missing_ok=True)
+                removed += 1
+            except OSError:
+                continue
         return {"removed": removed}
 
     @app.post("/api/system/pick-directory")

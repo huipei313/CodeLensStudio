@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import threading
@@ -227,6 +228,8 @@ class Store:
         items = document.get("notes") if isinstance(document, dict) else None
         if not isinstance(items, list):
             raise CodeLensError("不是有效的笔记文件：缺少 notes 列表。")
+        if len(items) > 10_000:
+            raise CodeLensError("单次导入的笔记不能超过 10000 条。")
         incoming = [_clean_note(item, index) for index, item in enumerate(items)]
         with self._notes_lock:
             merged = {n["id"]: n for n in self.notes(pid)}
@@ -253,6 +256,8 @@ def _clean_note(item: object, index: int) -> dict:
         }
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise CodeLensError(f"第 {index + 1} 条笔记缺少必要字段，未导入任何内容。") from error
+    if not (math.isfinite(note["created"]) and math.isfinite(note["updated"])):
+        raise CodeLensError(f"第 {index + 1} 条笔记的时间戳无效，未导入任何内容。")
     if note["line"] < 1 or not note["id"] or not note["file"]:
         raise CodeLensError(f"第 {index + 1} 条笔记的位置无效，未导入任何内容。")
     return note

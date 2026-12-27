@@ -13,8 +13,20 @@ export function MenuBar() {
   useEffect(() => {
     if (open === null) return;
     const outside = (event: MouseEvent) => !element.current?.contains(event.target as Node) && setOpen(null);
+    const onBlur = () => setOpen(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      element.current?.querySelectorAll<HTMLElement>('.menu-title')[open]?.focus();
+      setOpen(null);
+    };
     window.addEventListener('mousedown', outside);
-    return () => window.removeEventListener('mousedown', outside);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', outside);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open]);
   return (
     <nav className="menubar" ref={element} role="menubar" aria-label="主菜单">

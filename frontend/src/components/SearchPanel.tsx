@@ -13,13 +13,14 @@ interface Props {
   pid: string;
   request: SearchRequest;
   visible: boolean;
+  noiseKey: string;
   go: (place: Place) => void;
   onEditRules: () => void;
 }
 
 const EMPTY: TextQuery = { q: '', regex: false, case: false, word: false, include: '' };
 
-export function SearchPanel({ pid, request, visible, go, onEditRules }: Props) {
+export function SearchPanel({ pid, request, visible, noiseKey, go, onEditRules }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(EMPTY);
   const [result, setResult] = useState<TextSearch | null>(null);
@@ -34,7 +35,8 @@ export function SearchPanel({ pid, request, visible, go, onEditRules }: Props) {
     // Opening the panel from the menu keeps the previous search.
     if (wanted.q !== undefined) setQuery({ ...EMPTY, ...wanted });
     input.current?.focus();
-    input.current?.select();
+    const frame = requestAnimationFrame(() => input.current?.select());
+    return () => cancelAnimationFrame(frame);
   }, [request]);
 
   useEffect(() => {
@@ -69,7 +71,7 @@ export function SearchPanel({ pid, request, visible, go, onEditRules }: Props) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [pid, query]);
+  }, [pid, query, noiseKey]);
 
   const change = (patch: Partial<TextQuery>) => setQuery({ ...query, ...patch });
   const option = (key: 'case' | 'word' | 'regex', label: string, title: string) => (
@@ -91,6 +93,7 @@ export function SearchPanel({ pid, request, visible, go, onEditRules }: Props) {
           <input
             ref={input}
             value={query.q}
+            maxLength={300}
             spellCheck={false}
             placeholder="在源码中搜索"
             aria-label="全文搜索"
@@ -102,6 +105,7 @@ export function SearchPanel({ pid, request, visible, go, onEditRules }: Props) {
         </div>
         <input
           value={query.include}
+          maxLength={300}
           spellCheck={false}
           placeholder="限定文件，例如 *.c, Core/"
           aria-label="限定文件范围"

@@ -49,7 +49,7 @@ export function InlineCallee({ call, source, ancestors, onClose }: Props) {
     const map = new Map<number, InlineCall[]>();
     for (const nested of calls) {
       if (path.includes(nested.function)) continue;
-      for (const line of nested.lines) map.set(line, [...(map.get(line) ?? []), nested]);
+      for (const line of new Set(nested.lines)) map.set(line, [...(map.get(line) ?? []), nested]);
     }
     return map;
   }, [calls, path]);

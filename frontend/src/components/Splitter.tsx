@@ -10,7 +10,11 @@ export function useWidth(key: string, initial: number): [number, (width: number)
     width,
     (next) => {
       setWidth(clamp(next));
-      localStorage.setItem(key, String(clamp(next)));
+      try {
+        localStorage.setItem(key, String(clamp(next)));
+      } catch {
+        // Ignore storage quota errors.
+      }
     },
   ];
 }
@@ -25,6 +29,7 @@ interface Props {
 
 export function Splitter({ label, width, direction, onChange }: Props) {
   const start = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
     const origin = event.clientX;
     const handle = event.currentTarget;
     handle.setPointerCapture(event.pointerId);

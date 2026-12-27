@@ -178,7 +178,15 @@ function VariableRow({ pid, variable, go }: { pid: string; variable: VariableUse
 
   useEffect(() => {
     if (!open || detail) return;
-    api.variable(pid, variable.id).then(setDetail, (reason: Error) => setError(reason.message));
+    let current = true;
+    setError('');
+    api.variable(pid, variable.id).then(
+      (data) => current && setDetail(data),
+      (reason: Error) => current && setError(reason.message),
+    );
+    return () => {
+      current = false;
+    };
   }, [open, detail, pid, variable.id]);
 
   const field = variable.name.slice(variable.name.indexOf('.') + 1);
@@ -211,11 +219,11 @@ function VariableRow({ pid, variable, go }: { pid: string; variable: VariableUse
             </span>
           </button>
           {error && <p className="error-text">{error}</p>}
-          {accesses.map((access) => (
+          {accesses.map((access, index) => (
             <button
               type="button"
               className="row"
-              key={`${access.function}-${access.line}-${access.rw}-${access.path}`}
+              key={`${access.function}-${access.line}-${access.rw}-${access.path}-${index}`}
               onClick={() => go({ file: access.file, line: access.line })}
             >
               <span className={`rw ${access.rw}`}>{{ r: '读', w: '写', rw: '改', addr: '址' }[access.rw]}</span>

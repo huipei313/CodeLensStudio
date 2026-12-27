@@ -228,6 +228,8 @@ def test_desktop_actions_are_refused_remotely(tmp_path, monkeypatch):
         assert not (info["can_quit"] or info["can_pick"] or info["can_reveal"])
         for url in ("/api/system/quit", "/api/system/pick-directory", "/api/system/reveal"):
             assert client.post(url).status_code == 403
+        assert client.get("/api/system/storage").status_code == 403
+        assert client.delete("/api/system/storage/assembly").status_code == 403
         assert client.post("/api/projects/x/reveal", json={}).status_code == 403
         assert client.get("/api/system/page").status_code == 403
         assert client.post("/api/system/activate", json={"path": "C:/work"}).status_code == 403

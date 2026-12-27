@@ -23,7 +23,12 @@ def collect(root: Path, target: Path) -> Path:
     rows = []
 
     def add(name: str, version: str, licence: str, files: list[Path]) -> None:
-        folder = target / re.sub(r"[^\w.-]", "_", name)
+        base = re.sub(r"[^\w.-]", "_", name)
+        folder = target / base
+        suffix = 1
+        while folder.exists():
+            suffix += 1
+            folder = target / f"{base}-{suffix}"
         folder.mkdir()
         for index, file in enumerate(files):
             shutil.copyfile(file, folder / (f"{index}-{file.name}" if index else file.name))

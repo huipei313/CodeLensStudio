@@ -46,7 +46,7 @@ function Test-Outdated {
     if (-not $built) { return $true }
     $sources = @(Get-ChildItem (Join-Path $frontend 'src') -Recurse -File)
     $sources += Get-ChildItem $frontend -File
-    $sources += Get-Item (Join-Path $frontend 'public\icon.svg')
+    $sources += @(Get-ChildItem (Join-Path $frontend 'public') -Recurse -File -ErrorAction SilentlyContinue)
     $newer = $sources | Where-Object { $_.LastWriteTimeUtc -gt $built.LastWriteTimeUtc }
     return [bool]$newer
 }
@@ -77,7 +77,9 @@ if ($NoBrowser) { $launch += '--no-browser' }
 if ($KeepRunning) { $launch += '--keep-running' }
 
 # Rebuilding under a running service would replace files its window still needs.
-if (-not $Dev -and -not $Shortcut -and (Test-Running)) {
+if (-not $Dev -and -not $Shortcut -and -not $Rebuild -and (Test-Running) `
+    -and (Get-Command 'uv' -ErrorAction SilentlyContinue) `
+    -and (Test-Path (Join-Path $backend '.venv\Scripts\python.exe'))) {
     Invoke-In $backend 'uv' $launch
     exit 0
 }

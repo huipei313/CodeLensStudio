@@ -155,6 +155,10 @@ def test_notes_round_trip(client, firmware_id, tmp_path):
     assert client.post(f"{url}/import", json=exported).json()["imported"] == 1
     assert client.post(f"{url}/import", json=exported).json()["imported"] == 0
     assert client.post(f"{url}/import", json={"notes": [{"id": "x"}]}).status_code == 400
+    bad_ts = {"notes": [{"id": "bad", "file": "Core/main.c", "line": 1, "text": "t", "created": "NaN"}]}
+    assert client.post(f"{url}/import", json=bad_ts).status_code == 400
+    bad_inf = {"notes": [{"id": "bad2", "file": "Core/main.c", "line": 1, "text": "t", "updated": "Infinity"}]}
+    assert client.post(f"{url}/import", json=bad_inf).status_code == 400
     assert len(client.get(url).json()) == 1
     assert client.post(url, json={**body, "file": "nope.c"}).status_code == 404
 

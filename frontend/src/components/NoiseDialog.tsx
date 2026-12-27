@@ -57,7 +57,7 @@ export function NoiseDialog({ noise, counts, onSave, onClose }: Props) {
 
         <h3>自定义规则</h3>
         {settings.custom_rules.map((rule, index) => (
-          <div className="row static" key={`${rule.target}-${rule.pattern}`}>
+          <div className="row static" key={`${index}-${rule.target}-${rule.pattern}`}>
             <span className="tag">{noise.categories[rule.category]}</span>
             <span className="mono clip grow">{rule.pattern}</span>
             <span className="sub">{rule.target === 'path' ? '路径' : '函数名'}</span>

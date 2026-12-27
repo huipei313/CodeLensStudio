@@ -112,15 +112,29 @@ function Startup({ native }: { native: boolean }) {
 function Storage({ system }: { system: SystemInfo | null }) {
   const [items, setItems] = useState<StorageItem[] | null>(null);
   const [error, setError] = useState('');
-  const load = () => api.storage().then(setItems, (reason: Error) => setError(reason.message));
-  useEffect(() => void load(), []);
+  const [busy, setBusy] = useState(false);
+  const local = system?.local ?? false;
+  const load = () => {
+    setError('');
+    return api.storage().then(setItems, (reason: Error) => setError(reason.message));
+  };
+  useEffect(() => {
+    if (local) void load();
+  }, [local]);
+  if (!local) {
+    return <p className="muted">请在服务所在电脑上查看和清理本地数据。</p>;
+  }
   const clear = async () => {
+    setBusy(true);
+    setError('');
     try {
       const { removed } = await api.clearAssembly();
       toast(removed > 0 ? `已清理 ${removed} 个汇编结果` : '没有需要清理的汇编结果');
       await load();
     } catch (reason) {
       setError((reason as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -145,7 +159,7 @@ function Storage({ system }: { system: SystemInfo | null }) {
           <span className="grow">{item.label}</span>
           <span className="sub">{item.bytes > 0 ? formatBytes(item.bytes) : '空'}</span>
           {item.clearable && (
-            <button type="button" className="button" disabled={item.files === 0} onClick={() => void clear()}>
+            <button type="button" className="button" disabled={busy || item.files === 0} onClick={() => void clear()}>
               清理
             </button>
           )}

@@ -305,7 +305,10 @@ def compile_source(body: CompileRequest, home: Path) -> dict:
     path = cache / f"{digest}.json"
     with _WORKERS, tempfile.TemporaryDirectory(dir=cache) as temp:
         if path.exists():
-            return {**json.loads(path.read_bytes()), "cached": True}
+            try:
+                return {**json.loads(path.read_bytes()), "cached": True}
+            except (OSError, ValueError, TypeError):
+                pass
         directory = Path(temp)
         result = _local(body, compiler, objdump, directory)
         temporary = directory / "result.json"

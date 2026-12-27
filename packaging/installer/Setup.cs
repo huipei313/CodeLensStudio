@@ -52,9 +52,16 @@ static class Installer
         if (Directory.Exists(folder) && !Product.IsInstalled(folder) && Directory.GetFileSystemEntries(folder).Length > 0)
             throw new InvalidOperationException("这个文件夹里有其他文件，请另选一个位置：\n" + folder);
         long size = Size();
-        DriveInfo drive = new DriveInfo(Path.GetPathRoot(folder));
-        if (drive.AvailableFreeSpace < size * 11 / 10)
-            throw new IOException("磁盘空间不足，至少需要 " + size / 1048576 * 11 / 10 + " MB。");
+        if (!folder.StartsWith(@"\\"))
+        {
+            try
+            {
+                DriveInfo drive = new DriveInfo(Path.GetPathRoot(folder));
+                if (drive.AvailableFreeSpace < size * 11 / 10)
+                    throw new IOException("磁盘空间不足，至少需要 " + size / 1048576 * 11 / 10 + " MB。");
+            }
+            catch (ArgumentException) { }
+        }
 
         // The new version is unpacked beside the old one, which stays complete until the last moment.
         // The names are unique, so that nothing that was there before can be hit when they are deleted.
@@ -66,7 +73,7 @@ static class Installer
             Product.CloseRunning(folder);
             bool upgrade = Product.IsInstalled(folder);
             if (upgrade) Move(folder, previous);
-            else if (Directory.Exists(folder)) Directory.Delete(folder);
+            else if (Directory.Exists(folder)) Product.Retry(delegate { Directory.Delete(folder); });
             try
             {
                 Move(staging, folder);
@@ -78,13 +85,20 @@ static class Installer
             }
             if (upgrade)
             {
-                Product.DeleteInstalled(previous);
-                if (Directory.Exists(previous)) KeepUserFiles(previous, folder);
+                try
+                {
+                    Product.DeleteInstalled(previous);
+                    if (Directory.Exists(previous)) KeepUserFiles(previous, folder);
+                }
+                catch { }
             }
         }
         finally
         {
-            if (Directory.Exists(staging)) Directory.Delete(staging, true);
+            if (Directory.Exists(staging))
+            {
+                try { Directory.Delete(staging, true); } catch { }
+            }
         }
         Product.Register(folder, Build.Version, size, desktop, explorer);
         progress(100);

@@ -50,7 +50,11 @@ export function Palette({ pid, initial, navigator, onClose }: Props) {
   }, []);
 
   useEffect(() => {
-    if (mode || !query || !pid) return;
+    if (mode || !query || !pid) {
+      setError('');
+      if (!query) setHits(null);
+      return;
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => {
       api.search(pid, query, controller.signal).then(
@@ -58,7 +62,11 @@ export function Palette({ pid, initial, navigator, onClose }: Props) {
           setHits({ query, found });
           setError('');
         },
-        (reason: Error) => !controller.signal.aborted && setError(reason.message),
+        (reason: Error) => {
+          if (controller.signal.aborted) return;
+          setHits(null);
+          setError(reason.message);
+        },
       );
     }, 100);
     return () => {
@@ -156,6 +164,7 @@ export function Palette({ pid, initial, navigator, onClose }: Props) {
     >
       <input
         value={text}
+        maxLength={200}
         autoFocus
         spellCheck={false}
         role="combobox"

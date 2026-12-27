@@ -128,6 +128,7 @@ export function CodeEditor({
       }
     });
     created.onMouseUp(({ target, event }) => {
+      if (!event.leftButton) return;
       const model = created.getModel();
       const selection = created.getSelection();
       if (!model || !target.position || event.ctrlKey || event.metaKey ||
@@ -138,6 +139,7 @@ export function CodeEditor({
       handlers.current.onInspect(model.getLineContent(position.lineNumber), position.column);
     });
     created.onMouseDown((event) => {
+      if (!event.event.leftButton) return;
       const line = event.target.position?.lineNumber;
       if (!line) return;
       const element = event.target.element;

@@ -75,13 +75,13 @@ def _index(path: Path) -> list[str]:
 
 def _normalised(page: pdf.Page, box: pdf.Rect) -> list[float]:
     rect = box * page.rotation_matrix
-    w, h = page.rect.width, page.rect.height
+    w, h = page.rect.width or 1.0, page.rect.height or 1.0
     return [max(0, min(1, v)) for v in (rect.x0 / w, rect.y0 / h, rect.x1 / w, rect.y1 / h)]
 
 
 def _extract(page: pdf.Page, rect: tuple[float, ...]) -> str:
     x0, y0, x1, y1 = rect
-    w, h = page.rect.width, page.rect.height
+    w, h = page.rect.width or 1.0, page.rect.height or 1.0
     box = pdf.Rect(x0 * w, y0 * h, x1 * w, y1 * h) * page.derotation_matrix
     return " ".join(page.get_textbox(box).split())[:1000]
 
@@ -192,19 +192,22 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
                     (pid, mid, start, query, _MAX_RESULTS + 1),
                 ).fetchall()
             results = []
-            with pdf.open(str(path)) as doc:
-                for row in candidates[:_MAX_RESULTS]:
-                    page = doc[row["page"] - 1]
-                    text = row["text"]
-                    pos = text.lower().find(query.lower())
-                    boxes = page.search_for(query)
-                    results.append(
-                        {
-                            "page": row["page"],
-                            "snippet": text[max(0, pos - 36) : pos + len(query) + 55],
-                            "rects": [_normalised(page, rect) for rect in boxes[:200]],
-                        }
-                    )
+            try:
+                with pdf.open(str(path)) as doc:
+                    for row in candidates[:_MAX_RESULTS]:
+                        page = doc[row["page"] - 1]
+                        text = row["text"]
+                        pos = text.lower().find(query.lower())
+                        boxes = page.search_for(query)
+                        results.append(
+                            {
+                                "page": row["page"],
+                                "snippet": text[max(0, pos - 36) : pos + len(query) + 55],
+                                "rects": [_normalised(page, rect) for rect in boxes[:200]],
+                            }
+                        )
+            except (ValueError, RuntimeError, OSError) as error:
+                raise CodeLensError("无法读取 PDF 手册页面。") from error
             return {
                 "results": results,
                 "next": candidates[-1]["page"] if len(candidates) > _MAX_RESULTS else None,
@@ -223,8 +226,11 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
                 raise CodeLensError("页码超出手册范围。")
             excerpt = body.excerpt.strip()
             if body.rect and not excerpt:
-                with pdf.open(str(path)) as doc:
-                    excerpt = _extract(doc[body.page - 1], body.rect)
+                try:
+                    with pdf.open(str(path)) as doc:
+                        excerpt = _extract(doc[body.page - 1], body.rect)
+                except (ValueError, RuntimeError, OSError) as error:
+                    raise CodeLensError("无法读取 PDF 手册页面。") from error
             key = uuid.uuid4().hex
             with store.transaction() as db:
                 db.execute(

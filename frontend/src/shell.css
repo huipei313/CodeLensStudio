@@ -124,7 +124,9 @@ mark { background: var(--isr-bg); color: var(--isr-text); border-radius: 2px; }
 .about { display: flex; gap: 18px; padding-top: 6px; }
 .about div { display: grid; gap: 10px; }
 .about h3 { font-size: 15px; }
-.toasts { position: fixed; z-index: 80; right: 16px; bottom: 36px; display: grid; gap: 8px; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
+.toasts { position: fixed; z-index: 80; inset: auto 16px 36px auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; display: grid; gap: 8px; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
+.toasts:not([popover]) { right: 16px; bottom: 36px; }
+.toasts[popover]:not(:popover-open) { display: none; }
 .toast { display: flex; align-items: flex-start; gap: 8px; padding: 9px 8px 9px 14px; background: var(--raised); border: 1px solid var(--edge); border-left: 3px solid var(--thread); border-radius: 6px; box-shadow: 0 8px 24px var(--shadow); pointer-events: auto; }
 .toast.error { border-left-color: var(--fault); }
 .toast .icon-button { width: 20px; height: 20px; }

@@ -141,7 +141,9 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [provider, setProvider] = useState<Provider>();
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
-  const [palette, setPalette] = useState<string | null>(null);
+  const [palette, setPalette] = useState<{ id: number; initial: string } | null>(null);
+  const paletteSeq = useRef(0);
+  const openPalette = useCallback((initial: string) => setPalette({ id: ++paletteSeq.current, initial }), []);
   const [projects, setProjects] = useState<Project[]>([]);
   const [job, setJob] = useState<Job | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -378,8 +380,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     { id: 'app.settings', title: '设置…', keys: ['Ctrl+,'], run: () => setSettings('appearance') },
     ...(onLogout ? [{ id: 'app.logout', title: '退出登录', run: onLogout }] : []),
     ...(system?.can_quit ? [{ id: 'app.quit', title: '退出 CodeLens Studio', run: () => void quit() }] : []),
-    { id: 'app.palette', title: '命令面板', keys: ['Ctrl+Shift+P', 'F1'], run: () => setPalette('>') },
-    { id: 'go.anything', title: '转到文件或符号…', keys: ['Ctrl+P', 'Ctrl+K'], run: () => setPalette(loaded && !job ? '' : '>') },
+    { id: 'app.palette', title: '命令面板', keys: ['Ctrl+Shift+P', 'F1'], run: () => openPalette('>') },
+    { id: 'go.anything', title: '转到文件或符号…', keys: ['Ctrl+P', 'Ctrl+K'], run: () => openPalette(loaded && !job ? '' : '>') },
     {
       id: 'view.wrap', title: '自动换行', keys: ['Alt+Z'], checked: prefs.wordWrap,
       run: () => setPrefs({ wordWrap: !prefs.wordWrap }),
@@ -435,7 +437,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           system={system}
           connection={connection}
           navigator={navigator}
-          onPalette={setPalette}
+          onPalette={openPalette}
           onNoise={saveNoise}
           onEditRules={() => setDialog('noise')}
           onError={report}
@@ -480,9 +482,9 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       )}
       {palette !== null && (
         <Palette
-          key={palette}
+          key={palette.id}
           pid={loaded && !job ? loaded.overview.project.id : null}
-          initial={palette}
+          initial={palette.initial}
           navigator={navigator.current}
           onClose={() => setPalette(null)}
         />
@@ -570,19 +572,27 @@ function Workspace({
   const functions = useRef(new Map<string, Promise<FunctionView>>());
   const loadFile = useCallback(
     (path: string) => {
-      const known = files.current.get(path) ?? api.file(pid, path);
-      files.current.set(path, known);
-      known.catch(() => files.current.delete(path));
-      return known;
+      const existing = files.current.get(path);
+      if (existing) return existing;
+      const created = api.file(pid, path);
+      files.current.set(path, created);
+      created.catch(() => {
+        if (files.current.get(path) === created) files.current.delete(path);
+      });
+      return created;
     },
     [pid],
   );
   const loadFunction = useCallback(
     (id: string) => {
-      const known = functions.current.get(id) ?? api.function(pid, id);
-      functions.current.set(id, known);
-      known.catch(() => functions.current.delete(id));
-      return known;
+      const existing = functions.current.get(id);
+      if (existing) return existing;
+      const created = api.function(pid, id);
+      functions.current.set(id, created);
+      created.catch(() => {
+        if (functions.current.get(id) === created) functions.current.delete(id);
+      });
+      return created;
     },
     [pid],
   );
@@ -616,12 +626,13 @@ function Workspace({
   );
   const go = useCallback(
     async (place: Place) => {
-      if (!(await show(place))) return;
+      if (!(await show(place))) return false;
       const { places, index } = history.current;
       const here = places[index];
       // Opening the same place twice should not take two steps back.
       const kept = places.slice(0, here?.file === place.file && here.line === place.line ? index : index + 1);
       history.current = { places: [...kept, place].slice(-100), index: Math.min(kept.length, 99) };
+      return true;
     },
     [show],
   );
@@ -664,14 +675,19 @@ function Workspace({
     }
   };
   const reopenTab = async () => {
-    const path = closedTabs.current.pop();
+    const openPaths = new Set(tabs.map((tab) => tab.path));
+    let path: string | undefined;
+    while (closedTabs.current.length > 0 && !path) {
+      const candidate = closedTabs.current.pop()!;
+      if (!openPaths.has(candidate)) path = candidate;
+    }
     if (!path) return;
-    setTabs((open) => (open.some((tab) => tab.path === path) ? open : [...open, { path, pinned: true }]));
-    await revisit(path);
+    if (await revisit(path)) pin(path);
   };
   const cycleTab = (offset: number) => {
+    if (tabs.length === 0) return;
     const at = tabs.findIndex((tab) => tab.path === spot?.view.path);
-    const next = tabs[(at + offset + tabs.length) % tabs.length];
+    const next = at === -1 ? (offset >= 0 ? tabs[0] : tabs[tabs.length - 1]) : tabs[(at + offset + tabs.length) % tabs.length];
     if (next) void revisit(next.path);
   };
 
@@ -788,15 +804,25 @@ function Workspace({
     return parts.flatMap((_, index) => nodes.get(parts.slice(0, index + 1).join('.')) ?? []);
   }, [nodes, stepKey]);
 
-  // Visibility changes alter both the slice and every cached function view.
+  // Visibility changes alter the slice, cached file noise markers and cached function views.
+  const currentPath = useRef<string | null>(null);
+  currentPath.current = spot?.view.path ?? null;
   const firstRender = useRef(true);
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
       return;
     }
+    files.current.clear();
     functions.current.clear();
     setContext(null);
+    const openedPath = currentPath.current;
+    if (openedPath) {
+      loadFile(openedPath).then(
+        (view) => setSpot((prev) => (prev && prev.view.path === openedPath ? { ...prev, view } : prev)),
+        () => undefined,
+      );
+    }
     if (slice) {
       void loadSlice(slice.function, slice.name, slice.depth, []).then((data) => {
         changeCollapsed((keys) => keys.clear());
@@ -856,7 +882,11 @@ function Workspace({
     }
     try {
       const found = await api.search(pid, word, new AbortController().signal);
-      const exact = found.find((item) => item.name === word && item.kind !== 'file');
+      const exact = found.find(
+        (item) =>
+          item.kind !== 'file' &&
+          (item.name === word || item.name.endsWith(`::${word}`) || item.name.endsWith(`.${word}`)),
+      );
       if (exact) void go({ file: exact.file, line: exact.line });
       else toast(`项目中没有找到 ${word} 的定义`);
     } catch (reason) {
@@ -932,31 +962,39 @@ function Workspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const pendingSession = useRef<Parameters<typeof saveSession>[1] | null>(null);
   useEffect(() => {
     if (!restored) return;
-    const timer = setTimeout(
-      () =>
-        saveSession(pid, {
-          tabs,
-          active: spot && { file: spot.view.path, line: cursor, focus: spot.place.focus },
-          view,
-          sidebar,
-          inspector,
-          panel,
-          timeline: showTimeline,
-          slice: slice && {
-            function: slice.function,
-            name: slice.name,
-            depth: slice.depth,
-            expand: slice.expand,
-            collapsed: [...collapsed],
-            step: stepKey,
-          },
-        }),
-      300,
-    );
+    const payload: Parameters<typeof saveSession>[1] = {
+      tabs,
+      active: spot && { file: spot.view.path, line: cursor, focus: spot.place.focus },
+      view,
+      sidebar,
+      inspector,
+      panel,
+      timeline: showTimeline,
+      slice: slice && {
+        function: slice.function,
+        name: slice.name,
+        depth: slice.depth,
+        expand: slice.expand,
+        collapsed: [...collapsed],
+        step: stepKey,
+      },
+    };
+    pendingSession.current = payload;
+    const timer = setTimeout(() => {
+      pendingSession.current = null;
+      saveSession(pid, payload);
+    }, 300);
     return () => clearTimeout(timer);
   }, [restored, pid, tabs, spot, cursor, view, sidebar, inspector, panel, showTimeline, slice, collapsed, stepKey]);
+  useEffect(
+    () => () => {
+      if (pendingSession.current) saveSession(pid, pendingSession.current);
+    },
+    [pid],
+  );
 
   const path = spot?.view.path;
   useEffect(() => {
@@ -973,7 +1011,9 @@ function Workspace({
     if (!spot || !masking) return spot?.view;
     const lines = spot.view.text.split('\n');
     masks.forEach((ref, i) => {
-      if (ref.file === spot.view.path) lines[ref.line - 1] = `    /* 填空 ${i + 1}  ________ */`;
+      if (ref.file === spot.view.path && ref.line >= 1 && ref.line <= lines.length) {
+        lines[ref.line - 1] = `    /* 填空 ${i + 1}  ________ */`;
+      }
     });
     return { ...spot.view, text: lines.join('\n') };
   }, [spot?.view, masks, masking]);
@@ -1124,6 +1164,7 @@ function Workspace({
           pid={pid}
           request={searching}
           visible={view === 'search'}
+          noiseKey={JSON.stringify(settings)}
           go={(place) => void go(place)}
           onEditRules={onEditRules}
         />

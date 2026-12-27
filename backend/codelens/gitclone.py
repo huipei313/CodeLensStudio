@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import re
 import shutil
@@ -43,7 +44,14 @@ class RepoRef:
 
     @property
     def directory(self) -> str:
-        parts = [self.owner, self.repo, *([self.branch.replace("/", "-")] if self.branch else [])]
+        branch = ""
+        if self.branch:
+            if "/" in self.branch:
+                digest = hashlib.sha1(self.branch.encode("utf-8")).hexdigest()[:6]
+                branch = f"{self.branch.replace('/', '-')}-{digest}"
+            else:
+                branch = self.branch
+        parts = [self.owner, self.repo, *([branch] if branch else [])]
         return "__".join(parts)
 
 
@@ -73,10 +81,11 @@ def remove_tree(path: Path, inside: Path) -> None:
 
 def remove_abandoned(cache: Path) -> None:
     """Closing the application during a clone leaves an incomplete copy. A clone never takes a day."""
-    for path in cache.glob(".tmp-*"):
-        with contextlib.suppress(OSError):
-            if time.time() - path.stat().st_mtime > 86400:
-                remove_tree(path, cache)
+    for pattern in (".tmp-*", ".old-*"):
+        for path in cache.glob(pattern):
+            with contextlib.suppress(OSError):
+                if time.time() - path.stat().st_mtime > 86400:
+                    remove_tree(path, cache)
 
 
 def _run(arguments: list[str], timeout: float) -> tuple[int, str]:
@@ -154,16 +163,33 @@ def clone(
         try:
             code, output = _run(command, timeout)
             if code == 0:
-                _, revision = _run(["-C", str(staging), "rev-parse", "HEAD"], 30)
-                remove_tree(staging / ".git", cache)
-                remove_tree(target, cache)
-                os.replace(staging, target)
-                return target, revision.strip()
-            message, retry = _explain(output, ref)
+                rev_code, revision = _run(["-C", str(staging), "rev-parse", "HEAD"], 30)
+                if rev_code != 0 or not revision.strip():
+                    message, retry = "仓库中没有任何提交，无法导入。", False
+                else:
+                    remove_tree(staging / ".git", cache)
+                    backup: Path | None = None
+                    try:
+                        if target.exists():
+                            backup = cache / f".old-{uuid.uuid4().hex[:8]}"
+                            os.replace(target, backup)
+                        os.replace(staging, target)
+                    except OSError as error:
+                        if backup is not None and backup.exists() and not target.exists():
+                            with contextlib.suppress(OSError):
+                                os.replace(backup, target)
+                        raise CodeLensError("无法更新本地克隆缓存，请确认文件未被其他程序占用。", 500) from error
+                    if backup is not None:
+                        with contextlib.suppress(OSError):
+                            remove_tree(backup, cache)
+                    return target, revision.strip()
+            else:
+                message, retry = _explain(output, ref)
         except subprocess.TimeoutExpired:
             message, retry = f"克隆超过 {timeout:.0f} 秒仍未完成，请检查网络或改用本地目录。", True
         finally:
-            remove_tree(staging, cache)
+            with contextlib.suppress(OSError):
+                remove_tree(staging, cache)
         if not retry:
             break
         if attempt < attempts:

@@ -51,31 +51,40 @@ static class Product
 
     // ---- running copies ---------------------------------------------------------------------------
 
-    static List<Process> Running(string folder)
+    static bool IsRunning(string folder)
     {
-        List<Process> found = new List<Process>();
         string prefix = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
         foreach (Process process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Exe)))
         {
             try
             {
-                if (process.MainModule.FileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) found.Add(process);
+                if (process.MainModule.FileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
             }
             catch (Win32Exception) { }          // belongs to another user
             catch (InvalidOperationException) { } // has just ended
+            finally
+            {
+                process.Dispose();
+            }
         }
-        return found;
+        return false;
     }
 
     /// Ask the running application to close. It is never killed, so nothing it is saving gets lost.
     public static void CloseRunning(string folder)
     {
-        if (Running(folder).Count == 0) return;
+        if (!IsRunning(folder)) return;
         ProcessStartInfo start = new ProcessStartInfo(Path.Combine(folder, Exe), "--quit");
         start.UseShellExecute = false;
-        using (Process quit = Process.Start(start)) quit.WaitForExit(20000);
-        for (int i = 0; i < 100 && Running(folder).Count > 0; i++) Thread.Sleep(200);
-        if (Running(folder).Count > 0)
+        int exitCode;
+        using (Process quit = Process.Start(start))
+        {
+            quit.WaitForExit(20000);
+            exitCode = quit.HasExited ? quit.ExitCode : -1;
+        }
+        int polls = exitCode == 0 ? 100 : 5;
+        for (int i = 0; i < polls && IsRunning(folder); i++) Thread.Sleep(200);
+        if (IsRunning(folder))
             throw new InvalidOperationException(Name + " 仍在运行。请先关闭它的窗口，然后重试。");
     }
 
@@ -126,13 +135,27 @@ static class Product
             if (File.Exists(file))
             {
                 string installed = file;
-                File.SetAttributes(installed, FileAttributes.Normal);
-                Retry(delegate { File.Delete(installed); });
+                Retry(delegate
+                {
+                    if (File.Exists(installed))
+                    {
+                        File.SetAttributes(installed, FileAttributes.Normal);
+                        File.Delete(installed);
+                    }
+                });
             }
             for (string parent = Path.GetDirectoryName(file); parent.Length > root.Length; parent = Path.GetDirectoryName(parent))
                 folders.Add(parent);
         }
-        File.Delete(Path.Combine(root, Manifest));
+        string manifestPath = Path.Combine(root, Manifest);
+        Retry(delegate
+        {
+            if (File.Exists(manifestPath))
+            {
+                File.SetAttributes(manifestPath, FileAttributes.Normal);
+                File.Delete(manifestPath);
+            }
+        });
         List<string> deepest = new List<string>(folders);
         deepest.Sort(delegate(string a, string b) { return b.Length.CompareTo(a.Length); });
         deepest.Add(root);
@@ -168,10 +191,17 @@ static class Product
     /// A shortcut of the same name can belong to another copy, for example one made by start.ps1.
     static bool OwnsShortcut(Environment.SpecialFolder place, string folder)
     {
-        string path = ShortcutPath(place);
-        if (!File.Exists(path)) return false;
-        string target = Shell().CreateShortcut(path).TargetPath;
-        return string.Equals(target, Path.Combine(folder, Exe), StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            string path = ShortcutPath(place);
+            if (!File.Exists(path)) return false;
+            string target = Shell().CreateShortcut(path).TargetPath;
+            return string.Equals(target, Path.Combine(folder, Exe), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     static void DeleteShortcut(Environment.SpecialFolder place, string folder)

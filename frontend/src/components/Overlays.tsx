@@ -80,6 +80,36 @@ export async function copyText(text: string, done: string) {
 
 export function Overlays(): ReactNode {
   const { toasts, confirmation, menu } = useSyncExternalStore(subscribe, () => state);
+  const toastBox = useRef<HTMLDivElement>(null);
+  useEffect(
+    () => () => {
+      state.confirmation?.answer(false);
+      state = { toasts: [], confirmation: null, menu: null };
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    const box = toastBox.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!box?.showPopover || !box.hidePopover) return;
+    if (toasts.length > 0) {
+      try {
+        box.hidePopover();
+      } catch {
+        // Not currently open.
+      }
+      try {
+        box.showPopover();
+      } catch {
+        // Unsupported or detached.
+      }
+    } else {
+      try {
+        box.hidePopover();
+      } catch {
+        // Already closed.
+      }
+    }
+  }, [toasts]);
   return (
     <>
       {confirmation && (
@@ -101,7 +131,7 @@ export function Overlays(): ReactNode {
         </Dialog>
       )}
       {menu && <Menu key={`${menu.x}-${menu.y}`} {...menu} />}
-      <div className="toasts" aria-live="polite">
+      <div className="toasts" popover="manual" aria-live="polite" ref={toastBox}>
         {toasts.map((item) => (
           <div key={item.id} className={`toast ${item.tone}`} role={item.tone === 'error' ? 'alert' : 'status'}>
             <span className="grow wrap">{item.text}</span>
@@ -162,8 +192,14 @@ function Menu({ x, y, items }: NonNullable<State['menu']>) {
 /** Arrow keys, Home, End and Escape inside an open menu. */
 export function menuKeys(event: React.KeyboardEvent<HTMLElement>, close: () => void) {
   const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')];
+  if (buttons.length === 0 && event.key !== 'Escape') return;
   const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  const move = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[event.key];
+  const move = {
+    ArrowDown: at < 0 ? 0 : at + 1,
+    ArrowUp: at < 0 ? -1 : at - 1,
+    Home: 0,
+    End: -1,
+  }[event.key];
   if (event.key === 'Escape') close();
   else if (move !== undefined) buttons.at(move % buttons.length)?.focus();
   else return;

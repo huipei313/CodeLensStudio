@@ -69,6 +69,7 @@ export function NotesSection({ pid, notes, target, go, onChange, onError }: Prop
         <textarea
           value={draft}
           rows={3}
+          maxLength={20000}
           placeholder="记录这一行的理解或疑问"
           aria-label="新笔记"
           id="new-note"
@@ -123,6 +124,7 @@ export function NotesSection({ pid, notes, target, go, onChange, onError }: Prop
               <textarea
                 value={editing.text}
                 rows={3}
+                maxLength={20000}
                 aria-label="编辑笔记"
                 autoFocus
                 onChange={(event) => setEditing({ id: note.id, text: event.target.value })}

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { Job, Listing } from '../types';
 import { Dialog } from './Dialog';
@@ -41,14 +41,26 @@ function LocalForm({ canPick, onStarted }: { canPick: boolean; onStarted: (job: 
   const [listing, setListing] = useState<Listing | null>(null);
   const [listError, setListError] = useState('');
   const { error, busy, submit } = useSubmit(onStarted);
+  const browseTicket = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      browseTicket.current += 1;
+    };
+  }, []);
 
   const browse = async (target: string) => {
+    const ticket = ++browseTicket.current;
     try {
       const result = await api.browse(target);
+      if (!mounted.current || ticket !== browseTicket.current) return;
       setListing(result);
       setListError('');
       if (result.path) setPath(result.path);
     } catch (reason) {
+      if (!mounted.current || ticket !== browseTicket.current) return;
       setListError((reason as Error).message);
     }
   };
@@ -79,10 +91,14 @@ function LocalForm({ canPick, onStarted }: { canPick: boolean; onStarted: (job: 
           <span>目录路径</span>
           <input
             value={path}
+            maxLength={4000}
             autoFocus
             spellCheck={false}
             placeholder="例如 D:\projects\firmware"
-            onChange={(event) => setPath(event.target.value)}
+            onChange={(event) => {
+              browseTicket.current += 1;
+              setPath(event.target.value);
+            }}
           />
         </label>
         {canPick && (
@@ -131,6 +147,7 @@ function GithubForm({ onStarted }: { onStarted: (job: Job) => void }) {
         <span>公开仓库地址</span>
         <input
           value={url}
+          maxLength={500}
           autoFocus
           spellCheck={false}
           placeholder="https://github.com/owner/repo"

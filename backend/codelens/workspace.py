@@ -122,6 +122,7 @@ class Studio:
         self.store = store
         self.workspaces: dict[str, Workspace] = {}
         self.jobs: dict[str, Job] = {}
+        self._jobs_lock = threading.Lock()
         self._import_lock = threading.Lock()
         gitclone.remove_abandoned(store.repos)
 
@@ -129,9 +130,10 @@ class Studio:
 
     def _start(self, work: Callable[[Job], str]) -> Job:
         job = Job(uuid.uuid4().hex[:12])
-        for old in [j for j in self.jobs.values() if j.status != "running"][:-20]:
-            self.jobs.pop(old.id, None)
-        self.jobs[job.id] = job
+        with self._jobs_lock:
+            for old in [j for j in self.jobs.values() if j.status != "running"][:-20]:
+                self.jobs.pop(old.id, None)
+            self.jobs[job.id] = job
 
         def run() -> None:
             try:
@@ -150,9 +152,10 @@ class Studio:
         return job
 
     def job(self, job_id: str) -> Job:
-        if job_id not in self.jobs:
-            raise CodeLensError("任务不存在，服务可能已重启。", 404)
-        return self.jobs[job_id]
+        with self._jobs_lock:
+            if job_id not in self.jobs:
+                raise CodeLensError("任务不存在，服务可能已重启。", 404)
+            return self.jobs[job_id]
 
     # ---- importing -------------------------------------------------------------------------------
 
@@ -175,6 +178,9 @@ class Studio:
         home = self.store.home
         if path == home or path in home.parents:
             raise CodeLensError("该目录包含本软件的数据目录，请选择更具体的项目目录。")
+        repos = Path(os.path.abspath(self.store.repos))
+        if path == repos or repos in path.parents:
+            raise CodeLensError("不能将软件缓存的克隆目录作为本地项目打开。")
         return path
 
     def _analyse_local(self, root: Path, job: Job) -> str:
