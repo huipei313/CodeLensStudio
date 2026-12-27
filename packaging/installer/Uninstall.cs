@@ -21,6 +21,7 @@ static class Program
     {
         Application.EnableVisualStyles();
         bool silent = Product.Has(args, "/S");
+        bool waitParent = Product.Has(args, "/WAITPARENT");
         string folder = Product.Value(args, "/FROM=");
         try
         {
@@ -33,7 +34,7 @@ static class Program
                 if (MessageBox.Show(question, Product.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return 2;
             }
             Product.CloseRunning(folder);
-            Product.DeleteInstalled(folder);
+            Product.DeleteInstalled(folder, waitParent);
             Product.Unregister(folder);
             if (!silent) MessageBox.Show(Product.Name + " 已卸载。\n\n如果不再需要本机数据，可以自行删除：\n" + data, Product.Name, Ok, MessageBoxIcon.Information);
             return 0;
@@ -55,7 +56,7 @@ static class Program
         string own = Application.ExecutablePath;
         string copy = Path.Combine(Path.GetTempPath(), "CodeLensStudio-Uninstall-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe");
         File.Copy(own, copy, true);
-        ProcessStartInfo start = new ProcessStartInfo(copy, "\"/FROM=" + Path.GetDirectoryName(own) + "\"" + (silent ? " /S" : ""));
+        ProcessStartInfo start = new ProcessStartInfo(copy, "\"/FROM=" + Path.GetDirectoryName(own) + "\"" + (silent ? " /S /WAITPARENT" : ""));
         start.UseShellExecute = false;
         start.WorkingDirectory = Path.GetTempPath();
         Process child = Process.Start(start);
@@ -65,8 +66,22 @@ static class Program
             child.WaitForExit();
             int code = child.ExitCode;
             try { File.Delete(copy); } catch { }
+            if (code == 0) ScheduleCleanupInstalledUninstaller(own);
             return code;
         }
+    }
+
+    static void ScheduleCleanupInstalledUninstaller(string own)
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(own);
+            ProcessStartInfo start = new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 2 >nul & del /f /q \"" + own + "\" & rd \"" + dir + "\" 2>nul");
+            start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            Process.Start(start);
+        }
+        catch { }
     }
 
     static void ScheduleSelfDelete()

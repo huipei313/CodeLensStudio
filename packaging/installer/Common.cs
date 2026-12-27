@@ -126,12 +126,14 @@ static class Product
     }
 
     /// Delete the installed files and then every folder this leaves empty. Files of the user stay.
-    public static void DeleteInstalled(string folder)
+    public static void DeleteInstalled(string folder, bool keepUninstaller = false)
     {
         HashSet<string> folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string root = Path.GetFullPath(folder).TrimEnd('\\');
+        string uninstallerPath = Path.Combine(root, Uninstaller);
         foreach (string file in ReadManifest(folder))
         {
+            if (keepUninstaller && string.Equals(file, uninstallerPath, StringComparison.OrdinalIgnoreCase)) continue;
             if (File.Exists(file))
             {
                 string installed = file;
