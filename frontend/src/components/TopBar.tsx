@@ -1,37 +1,171 @@
 import { useEffect, useRef, useState } from 'react';
+import { api } from '../api';
 import { runCommand } from '../commands';
-import { formatAge } from '../labels';
+import { baseName, formatAge } from '../labels';
 import type { Overview, Project } from '../types';
 import { Icon } from './Icon';
 import { MenuBar } from './MenuBar';
 
 interface Props {
   overview: Overview | null;
+  activeFile: string | null;
   projects: Project[];
   busy: boolean;
-  native?: boolean;
+  frameless?: boolean;
+  maximized?: boolean;
+  inactive?: boolean;
+  hasWorkspace?: boolean;
+  sidebarOpen?: boolean;
+  inspectorOpen?: boolean;
+  onMaximized?: (maximized: boolean) => void;
   onSwitch: (project: Project) => void;
   onRemove: (project: Project) => void;
   onLogout?: () => void;
 }
 
-export function TopBar({ overview, projects, busy, native, onSwitch, onRemove, onLogout }: Props) {
+export function TopBar({
+  overview,
+  activeFile,
+  projects,
+  busy,
+  frameless,
+  maximized,
+  inactive,
+  hasWorkspace,
+  sidebarOpen,
+  inspectorOpen,
+  onMaximized,
+  onSwitch,
+  onRemove,
+  onLogout,
+}: Props) {
+  const titleText = [activeFile ? baseName(activeFile) : '', overview?.project.name ?? '', 'CodeLens Studio']
+    .filter(Boolean)
+    .join(' — ');
+
+  const control = (action: 'minimize' | 'maximize' | 'close') => {
+    void api.windowControl(action).then(
+      (result) => {
+        if (action === 'maximize') onMaximized?.(result.maximized);
+      },
+      () => undefined,
+    );
+  };
+
   return (
-    <header className="topbar">
-      {!native && <img className="brand" src="/icon.svg" alt="CodeLens Studio" width={18} height={18} />}
-      <MenuBar />
-      <button type="button" className="search-button" onClick={() => runCommand('go.anything')}>
-        <Icon name="search" size={13} />
-        <span className="clip grow">{overview ? '搜索文件、函数、变量…' : '搜索命令…'}</span>
-        <kbd>Ctrl+P</kbd>
-      </button>
-      <ProjectMenu overview={overview} projects={projects} busy={busy} onSwitch={onSwitch} onRemove={onRemove} />
-      {onLogout && <button type="button" className="text-button logout" onClick={onLogout}>退出登录</button>}
+    <header
+      className={`topbar${frameless ? ' frameless' : ''}${inactive ? ' inactive' : ''}`}
+      onDoubleClick={(event) => {
+        if (!frameless) return;
+        const target = event.target as HTMLElement;
+        if (target.closest('button, nav, .project-menu, .drop, .popover')) return;
+        control('maximize');
+      }}
+    >
+      <div className="tb-left">
+        <img className="brand" src="/icon.svg" alt="" width={16} height={16} />
+        <MenuBar />
+        <span className="tb-sep" aria-hidden="true" />
+        <ProjectMenu overview={overview} projects={projects} busy={busy} onSwitch={onSwitch} onRemove={onRemove} />
+        <button
+          type="button"
+          className="tb-icon"
+          title={overview ? '转到文件、符号或命令（Ctrl+P）' : '命令面板（Ctrl+P）'}
+          aria-label="快速跳转"
+          onClick={() => runCommand('go.anything')}
+        >
+          <Icon name="search" size={14} />
+        </button>
+      </div>
+      <div className="tb-center" aria-hidden="true">
+        <span className="tb-title clip">{titleText}</span>
+      </div>
+      <div className="tb-right">
+        {hasWorkspace && (
+          <div className="tb-toggles">
+            <button
+              type="button"
+              className={`tb-icon${sidebarOpen ? ' active' : ''}`}
+              title="切换左侧栏（Ctrl+B）"
+              aria-label="切换左侧栏"
+              aria-pressed={sidebarOpen}
+              onClick={() => runCommand('view.sidebar')}
+            >
+              <Icon name="sidebar" size={14} />
+            </button>
+            <button
+              type="button"
+              className={`tb-icon${inspectorOpen ? ' active' : ''}`}
+              title="切换右侧栏（Ctrl+Alt+B）"
+              aria-label="切换右侧栏"
+              aria-pressed={inspectorOpen}
+              onClick={() => runCommand('view.inspector')}
+            >
+              <Icon name="inspector" size={14} />
+            </button>
+          </div>
+        )}
+        {onLogout && (
+          <button type="button" className="text-button logout" onClick={onLogout}>
+            退出登录
+          </button>
+        )}
+        {frameless && (
+          <div className="win-controls" role="group" aria-label="窗口控制">
+            <button
+              type="button"
+              className="win-btn"
+              title="最小化"
+              aria-label="最小化"
+              onClick={() => control('minimize')}
+            >
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" shapeRendering="crispEdges">
+                <line x1="0" y1="5" x2="10" y2="5" stroke="currentColor" strokeWidth="1" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="win-btn"
+              title={maximized ? '向下还原' : '最大化'}
+              aria-label={maximized ? '向下还原' : '最大化'}
+              onClick={() => control('maximize')}
+            >
+              {maximized ? (
+                <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" shapeRendering="crispEdges">
+                  <path d="M2.5 2.5V0.5H9.5V7.5H7.5" fill="none" stroke="currentColor" strokeWidth="1" />
+                  <rect x="0.5" y="2.5" width="7" height="7" fill="none" stroke="currentColor" strokeWidth="1" />
+                </svg>
+              ) : (
+                <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" shapeRendering="crispEdges">
+                  <rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="1" />
+                </svg>
+              )}
+            </button>
+            <button
+              type="button"
+              className="win-btn close"
+              title="关闭"
+              aria-label="关闭"
+              onClick={() => control('close')}
+            >
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                <path d="M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5" fill="none" stroke="currentColor" strokeWidth="1" />
+              </svg>
+            </button>
+          </div>
+        )}
+      </div>
     </header>
   );
 }
 
-type MenuProps = Omit<Props, 'onLogout'>;
+interface MenuProps {
+  overview: Overview | null;
+  projects: Project[];
+  busy: boolean;
+  onSwitch: (project: Project) => void;
+  onRemove: (project: Project) => void;
+}
 
 function ProjectMenu({ overview, projects, busy, onSwitch, onRemove }: MenuProps) {
   const [open, setOpen] = useState(false);
@@ -56,10 +190,17 @@ function ProjectMenu({ overview, projects, busy, onSwitch, onRemove }: MenuProps
   };
   return (
     <div className="project-menu" ref={element}>
-      <button type="button" className="button" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
-        <Icon name={overview?.project.kind === 'github' ? 'repo' : 'folder'} size={14} />
+      <button
+        type="button"
+        className="tb-project"
+        aria-expanded={open}
+        disabled={busy}
+        title={overview?.project.root || '打开或切换项目'}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name={overview?.project.kind === 'github' ? 'repo' : 'folder'} size={13} />
         <span className="clip project-name">{overview?.project.name ?? '打开项目'}</span>
-        <Icon name="down" size={12} />
+        <Icon name="down" size={11} />
       </button>
       {open && (
         <div className="popover">

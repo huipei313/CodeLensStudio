@@ -257,7 +257,34 @@ export function App({ onLogout }: { onLogout?: () => void }) {
 
   // The title bar and the scale belong to the window, not to the page.
   const native = system?.native ?? false;
+  const frameless = system?.frameless ?? false;
   const isLocal = system?.local ?? false;
+  const [maximized, setMaximized] = useState(false);
+  const [inactive, setInactive] = useState(false);
+  const [activeFile, setActiveFile] = useState<string | null>(null);
+  const [panelLayout, setPanelLayout] = useState({ sidebar: true, inspector: true });
+  useEffect(() => {
+    if (system?.maximized !== undefined) setMaximized(system.maximized);
+  }, [system?.maximized]);
+  useEffect(() => {
+    const onState = (event: Event) => {
+      const detail = (event as CustomEvent<{ maximized?: boolean }>).detail;
+      if (typeof detail?.maximized === 'boolean') setMaximized(detail.maximized);
+    };
+    const onFocus = () => setInactive(false);
+    const onBlur = () => setInactive(true);
+    window.addEventListener('codelens-window-state', onState);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('codelens-window-state', onState);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+  useEffect(() => {
+    if (!loaded || job) setActiveFile(null);
+  }, [loaded, job]);
   useEffect(() => {
     if (!isLocal || !getPrefs().checkUpdates) return;
     let active = true;
@@ -445,9 +472,16 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     <div className="app">
       <TopBar
         overview={loaded?.overview ?? null}
+        activeFile={loaded && !job ? activeFile : null}
         projects={projects}
         busy={busy}
-        native={native}
+        frameless={frameless}
+        maximized={maximized}
+        inactive={inactive}
+        hasWorkspace={Boolean(loaded && !job)}
+        sidebarOpen={panelLayout.sidebar}
+        inspectorOpen={panelLayout.inspector}
+        onMaximized={setMaximized}
         onSwitch={(target) => void open(target)}
         onRemove={(target) => void remove(target)}
         onLogout={onLogout}
@@ -492,6 +526,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           onError={report}
           update={update}
           onOpenUpdate={() => setSettings('about')}
+          onActiveFile={setActiveFile}
+          onLayout={setPanelLayout}
         />
       )}
       {(job || !loaded) && (
@@ -568,12 +604,14 @@ interface WorkspaceProps {
   onError: (reason: unknown) => void;
   update: UpdateStatus | null;
   onOpenUpdate: () => void;
+  onActiveFile?: (path: string | null) => void;
+  onLayout?: (layout: { sidebar: boolean; inspector: boolean }) => void;
   provider?: Provider;
   configure?: () => void;
 }
 
 function Workspace({
-  loaded, system, connection, navigator, onPalette, onNoise, onEditRules, onError, update, onOpenUpdate, provider, configure,
+  loaded, system, connection, navigator, onPalette, onNoise, onEditRules, onError, update, onOpenUpdate, onActiveFile, onLayout, provider, configure,
 }: WorkspaceProps) {
   const { overview, tree, audit } = loaded;
   const pid = overview.project.id;
@@ -1064,7 +1102,11 @@ function Workspace({
   const path = spot?.view.path;
   useEffect(() => {
     document.title = `${path ? `${baseName(path)} - ` : ''}${overview.project.name} - CodeLens Studio`;
-  }, [path, overview.project.name]);
+    onActiveFile?.(path ?? null);
+  }, [path, overview.project.name, onActiveFile]);
+  useEffect(() => {
+    onLayout?.({ sidebar, inspector });
+  }, [sidebar, inspector, onLayout]);
 
   const [masks, setMasks] = useState<Place[]>([]);
   const mask = useCallback((refs: Place[]) => {

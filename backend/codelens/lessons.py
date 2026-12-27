@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 from typing import Literal
 
@@ -46,6 +47,9 @@ class Submission(Strict):
     answers: list[Text] = Field(min_length=1, max_length=6)
 
 
+_JSON_FENCE = re.compile(r"^```(?:json)?\s*([\s\S]*?)\s*```$", re.IGNORECASE)
+
+
 def _json(data) -> str:
     return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -73,7 +77,10 @@ class Lesson:
         return hashlib.sha256(fingerprint.encode()).hexdigest(), messages
 
     def parse(self, mode: str, raw: str, target=None, exercise=None) -> Strict:
-        result = SCHEMAS[mode].model_validate_json(raw)
+        text = raw.strip()
+        if fenced := _JSON_FENCE.fullmatch(text):
+            text = fenced.group(1)
+        result = SCHEMAS[mode].model_validate_json(text)
         if self.settings.key and _json(self.settings.key)[1:-1] in result.model_dump_json():
             raise CodeLensError("模型返回了敏感内容，已丢弃。", 502)
         validate(result, self.lines, target, exercise)

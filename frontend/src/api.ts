@@ -108,6 +108,8 @@ export const api = {
   pickDirectory: () => send<{ path: string | null }>('POST', '/api/system/pick-directory'),
   launch: () => send<{ path: string | null }>('POST', '/api/system/launch'),
   windowLook: (look: WindowLook) => send<void>('PUT', '/api/system/window', look),
+  windowControl: (action: 'minimize' | 'maximize' | 'close') =>
+    send<{ maximized: boolean }>('POST', '/api/system/window/control', { action }),
   revealHome: () => send<void>('POST', '/api/system/reveal'),
   reveal: (pid: string, path = '') => send<void>('POST', `${base(pid)}/reveal`, { path }),
   quit: () => send<void>('POST', '/api/system/quit'),

@@ -28,17 +28,49 @@ _RUNTIME = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}
 _RUNTIME_MAJOR = 120  # older engines lack features the interface uses
 _NET_462 = 394802
 
+_TITLEBAR_HEIGHT = 32
+_GWLP_WNDPROC = -4
+_WM_NCDESTROY = 0x0082
+_WM_NCCALCSIZE = 0x0083
+_WM_NCHITTEST = 0x0084
+_WM_NCRBUTTONUP = 0x00A5
+_WM_SYSCOMMAND = 0x0112
+_HTCLIENT = 1
+_HTCAPTION = 2
+_HTTOP = 12
+_HTTOPLEFT = 13
+_HTTOPRIGHT = 14
+_SM_CXSIZEFRAME = 32
+_SM_CYSIZEFRAME = 33
+_SM_CXPADDEDBORDER = 92
+_SWP_FRAMECHANGED_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
+_TPM_RETURNCMD = 0x0100
+_SC_SIZE = 0xF000
+_SC_MOVE = 0xF010
+_SC_MAXIMIZE = 0xF030
+_SC_RESTORE = 0xF120
+_MF_BYCOMMAND = 0x0000
+_MF_ENABLED = 0x0000
+_MF_GRAYED = 0x0001
+
+_WNDPROC = (
+    ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    if sys.platform == "win32"
+    else None
+)
+
 _SPLASH = """<!doctype html><meta charset="utf-8"><style>
 *{{box-sizing:border-box}}
 html,body{{height:100%;margin:0;background:{back};color:{text};font:13px 'Segoe UI Variable Text','Segoe UI','Microsoft YaHei UI',sans-serif;user-select:none;-webkit-user-select:none;cursor:default;overflow:hidden}}
 body{{display:grid;place-content:center}}
+.drag{{position:fixed;inset:0 0 auto 0;height:32px;app-region:drag;-webkit-app-region:drag}}
 .card{{display:grid;justify-items:center;gap:12px;width:280px;padding:28px 24px 24px;border:1px solid #8884;border-radius:6px;background:rgba(128,128,128,0.06)}}
 strong{{font-size:15px;font-weight:600;letter-spacing:0.01em}}
 p{{margin:0;font-size:12px;opacity:0.72}}
 .bar{{position:relative;width:100%;height:3px;border-radius:2px;background:rgba(128,128,128,0.2);overflow:hidden;margin-top:4px}}
 .bar::after{{content:'';position:absolute;inset:0 auto 0 0;width:40%;border-radius:2px;background:#4a86ad;animation:slide 1.2s ease-in-out infinite}}
 @keyframes slide{{0%{{transform:translateX(-110%)}}100%{{transform:translateX(260%)}}}}
-</style><div class="card"><img src="data:image/x-icon;base64,{icon}" width="48" height="48" alt=""><strong>CodeLens Studio</strong><p>{message}</p><div class="bar"></div></div>"""
+</style><div class="drag"></div><div class="card"><img src="data:image/x-icon;base64,{icon}" width="48" height="48" alt=""><strong>CodeLens Studio</strong><p>{message}</p><div class="bar"></div></div>"""
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +115,49 @@ def _on_a_screen(x: int, y: int, width: int, height: int) -> bool:
     return bool(monitor_from_rect(ctypes.byref(title_bar), 0))
 
 
+def _configure_user32():
+    user32 = ctypes.windll.user32
+    user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+    user32.SetWindowLongPtrW.restype = ctypes.c_void_p
+    user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.CallWindowProcW.restype = ctypes.c_ssize_t
+    user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+    user32.GetDpiForWindow.restype = wintypes.UINT
+    user32.GetSystemMetricsForDpi.argtypes = [ctypes.c_int, wintypes.UINT]
+    user32.GetSystemMetricsForDpi.restype = ctypes.c_int
+    user32.IsZoomed.argtypes = [wintypes.HWND]
+    user32.IsZoomed.restype = wintypes.BOOL
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    user32.SetWindowPos.argtypes = [
+        wintypes.HWND,
+        wintypes.HWND,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.UINT,
+    ]
+    user32.SetWindowPos.restype = wintypes.BOOL
+    user32.GetSystemMenu.argtypes = [wintypes.HWND, wintypes.BOOL]
+    user32.GetSystemMenu.restype = wintypes.HMENU
+    user32.EnableMenuItem.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.UINT]
+    user32.EnableMenuItem.restype = wintypes.BOOL
+    user32.TrackPopupMenu.argtypes = [
+        wintypes.HMENU,
+        wintypes.UINT,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.HWND,
+        ctypes.c_void_p,
+    ]
+    user32.TrackPopupMenu.restype = wintypes.BOOL
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.PostMessageW.restype = wintypes.BOOL
+    return user32
+
+
 def _colour(value: str) -> int:
     if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
         raise ValueError(f"invalid colour: {value!r}")
@@ -97,6 +172,11 @@ class DesktopWindow:
         self._lock = threading.Lock()
         self._window = None
         self.broken = False
+        self.frameless = False
+        self._maximized = False
+        self._wndproc = None
+        self._prev_wndproc = None
+        self._hooked_hwnd: int | None = None
         self._crashed = -60.0
         self._look = {"dark": True, "back": "#14181c", "text": "#d5dce2", "zoom": 1.0}
         self._bounds: dict = {}
@@ -178,7 +258,112 @@ class DesktopWindow:
         # The library follows the theme of Windows. The title bar belongs to the theme chosen here.
         form.is_dark_theme = lambda: self._look["dark"]
         self._paint(form)
+        self._install_frame(form)
+        form.HandleCreated += lambda *_: self._install_frame(form)
+        form.Resize += self._on_resize
         form.webview.CoreWebView2InitializationCompleted += self._ready
+
+    def _install_frame(self, form) -> None:
+        """Hide the OS caption bar while keeping DWM shadow, rounded corners, resize edges, and Snap."""
+        if sys.platform != "win32" or _WNDPROC is None:
+            return
+        if form.IsDisposed or not getattr(form, "IsHandleCreated", True):
+            return
+        hwnd = form.Handle.ToInt64()
+        if not hwnd or hwnd == self._hooked_hwnd:
+            return
+        try:
+            user32 = _configure_user32()
+            is_win10 = sys.getwindowsversion().build < 22000
+
+            def metrics(h):
+                dpi = user32.GetDpiForWindow(h) or 96
+                pad = user32.GetSystemMetricsForDpi(_SM_CXPADDEDBORDER, dpi)
+                fx = user32.GetSystemMetricsForDpi(_SM_CXSIZEFRAME, dpi) + pad
+                fy = user32.GetSystemMetricsForDpi(_SM_CYSIZEFRAME, dpi) + pad
+                return dpi, fx, fy
+
+            def wnd_proc(h, msg, wp, lp):
+                prev = self._prev_wndproc
+                if msg == _WM_NCCALCSIZE and wp and lp:
+                    _, fx, fy = metrics(h)
+                    rect = wintypes.RECT.from_address(lp)
+                    rect.left += fx
+                    rect.right -= fx
+                    rect.bottom -= fy
+                    if user32.IsZoomed(h):
+                        rect.top += fy
+                    elif is_win10:
+                        rect.top += 1
+                    return 0
+                if msg == _WM_NCHITTEST:
+                    result = user32.CallWindowProcW(prev, h, msg, wp, lp)
+                    if result == _HTCLIENT:
+                        x = ctypes.c_short(lp & 0xFFFF).value
+                        y = ctypes.c_short((lp >> 16) & 0xFFFF).value
+                        rect = wintypes.RECT()
+                        if user32.GetWindowRect(h, ctypes.byref(rect)):
+                            dpi, fx, fy = metrics(h)
+                            if not user32.IsZoomed(h) and y < rect.top + fy:
+                                if x < rect.left + fx * 2:
+                                    return _HTTOPLEFT
+                                if x >= rect.right - fx * 2:
+                                    return _HTTOPRIGHT
+                                return _HTTOP
+                            cap_h = int(_TITLEBAR_HEIGHT * (dpi / 96.0) * self._look["zoom"])
+                            if y < rect.top + cap_h:
+                                return _HTCAPTION
+                    return result
+                if msg == _WM_NCRBUTTONUP and wp == _HTCAPTION:
+                    menu = user32.GetSystemMenu(h, False)
+                    if menu:
+                        zoomed = bool(user32.IsZoomed(h))
+                        user32.EnableMenuItem(menu, _SC_RESTORE, _MF_BYCOMMAND | (_MF_ENABLED if zoomed else _MF_GRAYED))
+                        user32.EnableMenuItem(menu, _SC_MAXIMIZE, _MF_BYCOMMAND | (_MF_GRAYED if zoomed else _MF_ENABLED))
+                        user32.EnableMenuItem(menu, _SC_MOVE, _MF_BYCOMMAND | (_MF_GRAYED if zoomed else _MF_ENABLED))
+                        user32.EnableMenuItem(menu, _SC_SIZE, _MF_BYCOMMAND | (_MF_GRAYED if zoomed else _MF_ENABLED))
+                        x = ctypes.c_short(lp & 0xFFFF).value
+                        y = ctypes.c_short((lp >> 16) & 0xFFFF).value
+                        cmd = user32.TrackPopupMenu(menu, _TPM_RETURNCMD, x, y, 0, h, None)
+                        if cmd:
+                            user32.PostMessageW(h, _WM_SYSCOMMAND, cmd, 0)
+                    return 0
+                if msg == _WM_NCDESTROY:
+                    self._hooked_hwnd = None
+                    if prev:
+                        user32.SetWindowLongPtrW(h, _GWLP_WNDPROC, prev)
+                return user32.CallWindowProcW(prev, h, msg, wp, lp)
+
+            callback = _WNDPROC(wnd_proc)
+            prev = user32.SetWindowLongPtrW(wintypes.HWND(hwnd), _GWLP_WNDPROC, ctypes.cast(callback, ctypes.c_void_p))
+            if prev:
+                self._wndproc = callback
+                self._prev_wndproc = prev
+                self._hooked_hwnd = hwnd
+                self.frameless = True
+                self._maximized = str(form.WindowState) == "Maximized"
+                user32.SetWindowPos(wintypes.HWND(hwnd), None, 0, 0, 0, 0, _SWP_FRAMECHANGED_FLAGS)
+        except Exception:
+            log.exception("custom window frame setup failed")
+            self.frameless = False
+
+    def _on_resize(self, *_args) -> None:
+        form = self._window.native if self._window else None
+        if form is None or form.IsDisposed:
+            return
+        maximized = str(form.WindowState) == "Maximized"
+        if maximized == self._maximized:
+            return
+        self._maximized = maximized
+        core = getattr(form.webview, "CoreWebView2", None)
+        if core is not None:
+            payload = json.dumps({"maximized": maximized})
+            try:
+                core.ExecuteScriptAsync(
+                    f"window.dispatchEvent(new CustomEvent('codelens-window-state',{{detail:{payload}}}))"
+                )
+            except Exception:
+                log.debug("failed to notify window state change", exc_info=True)
 
     def _ready(self, sender, args) -> None:
         if not args.IsSuccess:
@@ -197,6 +382,7 @@ class DesktopWindow:
             ("IsPasswordAutosaveEnabled", False),
             ("IsPinchZoomEnabled", False),
             ("IsSwipeNavigationEnabled", False),
+            ("IsNonClientRegionSupportEnabled", True),
         ):
             if hasattr(settings, name):
                 setattr(settings, name, value)
@@ -312,6 +498,30 @@ class DesktopWindow:
 
         chosen = self._invoke(lambda: OpenFolderDialog.show(self._window.native, title=title))
         return chosen[0] if chosen else None
+
+    def is_maximized(self) -> bool:
+        return self._maximized
+
+    def control(self, action: str) -> dict:
+        """Perform a native window caption action requested by the local title bar."""
+        if action == "close":
+            threading.Timer(0.03, self.close).start()
+            return {"maximized": self._maximized}
+
+        def apply() -> bool:
+            from System.Windows.Forms import FormWindowState
+
+            form = self._window.native
+            if action == "minimize":
+                form.WindowState = FormWindowState.Minimized
+            elif action == "maximize":
+                next_state = FormWindowState.Normal if form.WindowState == FormWindowState.Maximized else FormWindowState.Maximized
+                form.WindowState = next_state
+                self._maximized = next_state == FormWindowState.Maximized
+            return self._maximized
+
+        result = self._invoke(apply)
+        return {"maximized": bool(self._maximized if result is None else result)}
 
     def activate(self, notify: bool) -> None:
         """Bring the window to the front, and let the page fetch what it was asked to open."""

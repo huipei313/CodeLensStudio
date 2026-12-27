@@ -542,6 +542,7 @@ def test_webview_ready_disables_browser_ui_leakages(tmp_path):
             "IsPasswordAutosaveEnabled": True,
             "IsPinchZoomEnabled": True,
             "IsSwipeNavigationEnabled": True,
+            "IsNonClientRegionSupportEnabled": False,
         },
     )()
 
@@ -574,3 +575,44 @@ def test_webview_ready_disables_browser_ui_leakages(tmp_path):
     assert settings.IsPasswordAutosaveEnabled is False
     assert settings.IsPinchZoomEnabled is False
     assert settings.IsSwipeNavigationEnabled is False
+    assert settings.IsNonClientRegionSupportEnabled is True
+
+
+def test_window_control_and_frameless_system_info(tmp_path):
+    app = create_app(tmp_path / "home", tmp_path / "dist")
+
+    class ControllableWindow:
+        frameless = True
+
+        def __init__(self):
+            self.actions = []
+            self._max = False
+
+        def is_maximized(self):
+            return self._max
+
+        def control(self, action):
+            self.actions.append(action)
+            if action == "maximize":
+                self._max = not self._max
+            return {"maximized": self._max}
+
+    win = ControllableWindow()
+    app.state.window = win
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        info = client.get("/api/system").json()
+        assert info["frameless"] is True and info["maximized"] is False
+        assert client.post("/api/system/window/control", json={"action": "minimize"}).status_code == 200
+        assert client.post("/api/system/window/control", json={"action": "maximize"}).json() == {"maximized": True}
+        assert client.get("/api/system").json()["maximized"] is True
+        assert client.post("/api/system/window/control", json={"action": "close"}).status_code == 200
+        assert client.post("/api/system/window/control", json={"action": "invalid"}).status_code == 422
+        assert win.actions == ["minimize", "maximize", "close"]
+
+    token = secrets.token_urlsafe(32)
+    remote_app = create_app(tmp_path / "home2", tmp_path / "dist", access_token=token)
+    remote_app.state.window = win
+    headers = {"Authorization": f"Bearer {token}"}
+    with TestClient(remote_app, base_url="http://192.0.2.1", client=("192.0.2.7", 1), headers=headers) as remote:
+        assert remote.get("/api/system").json()["frameless"] is False
+        assert remote.post("/api/system/window/control", json={"action": "close"}).status_code == 403

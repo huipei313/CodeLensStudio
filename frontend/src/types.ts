@@ -317,6 +317,8 @@ export interface SystemInfo {
   ends_with_window: boolean;
   /** The page runs in the application's own window. */
   native: boolean;
+  frameless?: boolean;
+  maximized?: boolean;
   can_pick: boolean;
   can_reveal: boolean;
 }

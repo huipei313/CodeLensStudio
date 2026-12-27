@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
@@ -69,6 +70,11 @@ class Reveal(BaseModel):
     path: str = Field(default="", max_length=4000)
 
 
+class WindowControl(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["minimize", "maximize", "close"]
+
+
 def _require_local(request: Request) -> None:
     if not request.state.local:
         raise CodeLensError("这个操作只能在服务所在电脑上使用。", 403)
@@ -123,13 +129,16 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
     @app.get("/api/system")
     def system(request: Request) -> dict:
         local = request.state.local
+        window = app.state.window
         return {
             "version": __version__,
             "local": local,
             "home": str(store.home) if local else "",
             "can_quit": local and app.state.quit is not None,
-            "ends_with_window": local and app.state.ends_with_window and app.state.window is None,
-            "native": local and app.state.window is not None,
+            "ends_with_window": local and app.state.ends_with_window and window is None,
+            "native": local and window is not None,
+            "frameless": bool(local and window is not None and getattr(window, "frameless", False)),
+            "maximized": bool(local and window is not None and getattr(window, "is_maximized", lambda: False)()),
             "can_pick": local and can_pick(),
             "can_reveal": local and sys.platform == "win32",
         }
@@ -226,6 +235,14 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
         _require_local(request)
         if window := app.state.window:
             window.set_look(**body.model_dump())
+
+    @app.post("/api/system/window/control")
+    def window_control(body: WindowControl, request: Request) -> dict:
+        _require_local(request)
+        window = app.state.window
+        if window is None or not hasattr(window, "control"):
+            return {"maximized": False}
+        return window.control(body.action)
 
     @app.get("/api/system/page")
     async def page(request: Request) -> StreamingResponse:

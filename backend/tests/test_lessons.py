@@ -305,3 +305,11 @@ def test_key_never_reflected_logged_or_cached(client, server, url, caplog, capsy
         assert key not in response.text + str(response.headers)
     for path in (tmp_path / "home").glob("codelens.db*"):
         assert key.encode() not in path.read_bytes()
+
+
+def test_markdown_json_code_fence_is_accepted(client, server, url):
+    fenced = "```json\n" + json.dumps(example(FLOW), ensure_ascii=False) + "\n```"
+    server.responses = [(200, fenced)]
+    response = client.post(url, json=FLOW)
+    assert response.status_code == 200
+    assert response.json()["result"]["sections"]
