@@ -33,8 +33,8 @@ static class Program
                 if (MessageBox.Show(question, Product.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return 2;
             }
             Product.CloseRunning(folder);
-            Product.Unregister(folder);
             Product.DeleteInstalled(folder);
+            Product.Unregister(folder);
             if (!silent) MessageBox.Show(Product.Name + " 已卸载。\n\n如果不再需要本机数据，可以自行删除：\n" + data, Product.Name, Ok, MessageBoxIcon.Information);
             return 0;
         }
@@ -43,19 +43,45 @@ static class Program
             if (!silent) MessageBox.Show("没有完成卸载：" + error.Message, Product.Name, Ok, MessageBoxIcon.Error);
             return 1;
         }
+        finally
+        {
+            if (folder != null && !silent) ScheduleSelfDelete();
+        }
     }
 
     /// A running program cannot delete its own file, so a copy in the temporary folder does the work.
     static int Relaunch(bool silent)
     {
         string own = Application.ExecutablePath;
-        string copy = Path.Combine(Path.GetTempPath(), "CodeLensStudio-Uninstall.exe");
+        string copy = Path.Combine(Path.GetTempPath(), "CodeLensStudio-Uninstall-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe");
         File.Copy(own, copy, true);
         ProcessStartInfo start = new ProcessStartInfo(copy, "\"/FROM=" + Path.GetDirectoryName(own) + "\"" + (silent ? " /S" : ""));
         start.UseShellExecute = false;
         start.WorkingDirectory = Path.GetTempPath();
-        Process.Start(start);
-        return 0;
+        Process child = Process.Start(start);
+        if (!silent) return 0;
+        using (child)
+        {
+            child.WaitForExit();
+            int code = child.ExitCode;
+            try { File.Delete(copy); } catch { }
+            return code;
+        }
+    }
+
+    static void ScheduleSelfDelete()
+    {
+        try
+        {
+            string own = Path.GetFullPath(Application.ExecutablePath);
+            string temp = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\') + "\\";
+            if (!own.StartsWith(temp, StringComparison.OrdinalIgnoreCase)) return;
+            ProcessStartInfo start = new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 >nul & del /f /q \"" + own + "\"");
+            start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            Process.Start(start);
+        }
+        catch { }
     }
 
     static string DataFolder()

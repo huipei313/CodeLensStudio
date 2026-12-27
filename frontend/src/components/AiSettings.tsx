@@ -28,12 +28,14 @@ export function AiSettings({ current, onSave }: Props) {
   const [error, setError] = useState(current.error ?? '');
   const keep = current.has_key && url.trim() === current.base_url && !local;
   const apply = async (task: Promise<Provider>) => {
+    setError('');
     setPending(true);
     try {
       onSave(await task);
       toast('AI 设置已保存');
     } catch (reason) {
       setError((reason as Error).message);
+    } finally {
       setPending(false);
     }
   };

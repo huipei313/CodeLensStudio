@@ -9,6 +9,7 @@ import logging
 import multiprocessing
 import os
 import re
+import secrets
 import signal
 import socket
 import subprocess
@@ -31,16 +32,20 @@ log = logging.getLogger(__name__)
 
 def _can_bind(port: int) -> bool:
     """A service in LAN mode holds the wildcard address, which leaves the loopback address free to bind."""
+    if not 1 <= port <= 65535:
+        return False
     for host in (HOST, "0.0.0.0"):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             try:
                 probe.bind((host, port))
-            except OSError:
+            except (OSError, OverflowError):
                 return False
     return True
 
 
 def _port_in_use(port: int) -> bool:
+    if not 1 <= port <= 65535:
+        return False
     # Windows takes half a second to refuse a connection, so the quick answer comes first.
     if _can_bind(port):
         return False
@@ -49,16 +54,45 @@ def _port_in_use(port: int) -> bool:
         return probe.connect_ex((HOST, port)) == 0
 
 
-def _request(port: int, method: str, path: str, body: dict | None = None) -> tuple[int, dict, http.client.HTTPMessage]:
+def _request(
+    port: int, method: str, path: str, body: dict | None = None, *, token: str | None = None
+) -> tuple[int, dict, http.client.HTTPMessage]:
     connection = http.client.HTTPConnection(HOST, port, timeout=5)
     try:
         headers = {"Content-Type": "application/json"} if body is not None else {}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         connection.request(method, path, json.dumps(body) if body is not None else None, headers)
         response = connection.getresponse()
         content = response.read()
         return response.status, json.loads(content) if content else {}, response.headers
     finally:
         connection.close()
+
+
+def _read_record(home: Path) -> tuple[int | None, str | None]:
+    try:
+        data = json.loads((home / "service.json").read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None, None
+        raw_port = data.get("port")
+        port = int(raw_port) if isinstance(raw_port, (int, str)) and not isinstance(raw_port, bool) else None
+        if port is not None and not 1 <= port <= 65535:
+            port = None
+        control = data.get("control")
+        return port, control if isinstance(control, str) and control else None
+    except (OSError, ValueError, TypeError):
+        return None, None
+
+
+def _resolve_auth(home: Path, port: int, env_token: str | None) -> tuple[str | None, ...]:
+    record_port, record_control = _read_record(home)
+    candidates: list[str | None] = []
+    if record_port == port and record_control:
+        candidates.append(record_control)
+    if env_token and env_token not in candidates:
+        candidates.append(env_token)
+    return tuple(candidates) if candidates else (None,)
 
 
 def _already_running(port: int) -> bool:
@@ -73,10 +107,9 @@ def _find_running(home: Path, port: int | None) -> int | None:
     """The port of a service that already runs, preferring the one that uses the same data directory."""
     ports = [port or DEFAULT_PORT]
     if port is None:
-        try:
-            ports.insert(0, int(json.loads((home / "service.json").read_text(encoding="utf-8"))["port"]))
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+        record_port, _ = _read_record(home)
+        if record_port is not None:
+            ports.insert(0, record_port)
     return next((p for p in dict.fromkeys(ports) if _port_in_use(p) and _already_running(p)), None)
 
 
@@ -86,25 +119,36 @@ def _choose_port(port: int | None) -> int | None:
     return next(filter(_can_bind, [port] if port else range(DEFAULT_PORT, DEFAULT_PORT + 20)), None)
 
 
-def _hand_over(port: int, path: str | None) -> bool:
+def _hand_over(port: int, path: str | None, tokens: tuple[str | None, ...] = (None,)) -> bool:
     """Ask the running service to show its window. False when it has none."""
     if sys.platform == "win32":
         import ctypes
 
         # Only the program the user has just started may pass on the right to come to the front.
         ctypes.windll.user32.AllowSetForegroundWindow(-1)
-    try:
-        status, answer, _ = _request(port, "POST", "/api/system/activate", {"path": path})
-        return status == 200 and answer["shown"]
-    except (OSError, ValueError, KeyError, http.client.HTTPException):
-        return False
-
-
-def _stop_running(port: int) -> bool:
-    try:
-        if _request(port, "POST", "/api/system/quit")[0] != 202:
+    for token in tokens:
+        try:
+            status, answer, _ = _request(port, "POST", "/api/system/activate", {"path": path}, token=token)
+            if status == 401:
+                continue
+            return status == 200 and answer["shown"]
+        except (OSError, ValueError, KeyError, http.client.HTTPException):
             return False
-    except (OSError, ValueError, http.client.HTTPException):
+    return False
+
+
+def _stop_running(port: int, tokens: tuple[str | None, ...] = (None,)) -> bool:
+    accepted = False
+    for token in tokens:
+        try:
+            status = _request(port, "POST", "/api/system/quit", token=token)[0]
+            if status == 401:
+                continue
+            accepted = status == 202
+            break
+        except (OSError, ValueError, http.client.HTTPException):
+            return False
+    if not accepted:
         return False
     deadline = time.monotonic() + 15
     while _port_in_use(port):
@@ -182,6 +226,7 @@ def _create_server(options: argparse.Namespace, home: Path, port: int, token: st
     from .api import create_app
 
     record = home / "service.json"
+    control = secrets.token_urlsafe(32)
 
     class DesktopServer(uvicorn.Server):
         def quit(self) -> None:
@@ -191,14 +236,16 @@ def _create_server(options: argparse.Namespace, home: Path, port: int, token: st
             await super().startup(sockets)
             if self.started:
                 print(f"CodeLens Studio: http://{HOST}:{port}", flush=True)
-                record.write_text(json.dumps({"port": port}), encoding="utf-8")
+                record.write_text(json.dumps({"port": port, "control": control}), encoding="utf-8")
                 ready()
 
         async def shutdown(self, sockets=None):
-            record.unlink(missing_ok=True)
+            record_port, _ = _read_record(home)
+            if record_port is None or record_port == port:
+                record.unlink(missing_ok=True)
             await super().shutdown(sockets)
 
-    app = create_app(home, access_token=token)
+    app = create_app(home, access_token=token, control_token=control)
     config = uvicorn.Config(
         app,
         host=options.host,
@@ -264,7 +311,8 @@ def _run_in_window(window, create: Callable[[Callable[[], None]], object], url: 
         if window.broken:
             while service.is_alive() and not server.started:
                 time.sleep(0.05)
-            _open_window(url)
+            if server.started:
+                _open_window(url)
         elif server.config.app.state.ends_with_window:
             server.quit()
         while service.is_alive():
@@ -305,11 +353,11 @@ def main() -> int:
 
     running = _find_running(home, options.port)
     if options.quit:
-        return 0 if running is None or _stop_running(running) else 1
+        return 0 if running is None or _stop_running(running, _resolve_auth(home, running, token)) else 1
     if running is not None:
         url = f"http://{HOST}:{running}"
         print(f"CodeLens Studio 已在运行：{url}", flush=True)
-        if not options.no_browser and not _hand_over(running, options.path):
+        if not options.no_browser and not _hand_over(running, options.path, _resolve_auth(home, running, token)):
             _open_window(url)
         return 0
     port = _choose_port(options.port)

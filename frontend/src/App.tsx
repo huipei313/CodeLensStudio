@@ -95,20 +95,41 @@ function useConnection(onReturn: () => void): [Connection, () => void] {
   returned.current = onReturn;
   useEffect(() => {
     if (connection === 'stopped') return;
-    const lost = () => setConnection('lost');
+    let cancelled = false;
+    let active: AbortController | null = null;
+    const lost = () => {
+      if (!cancelled) setConnection('lost');
+    };
     window.addEventListener('service-lost', lost);
     const check = async () => {
+      active?.abort();
+      const controller = new AbortController();
+      active = controller;
       try {
-        await fetch('/api/session', { cache: 'no-store' });
+        const response = await fetch('/api/session', { cache: 'no-store', signal: controller.signal });
+        if (cancelled) return;
+        if (!response.ok) {
+          lost();
+          return;
+        }
+        const status = (await response.json().catch(() => null)) as { required?: boolean; authenticated?: boolean } | null;
+        if (cancelled) return;
+        if (status?.required && !status.authenticated) {
+          window.dispatchEvent(new Event('session-expired'));
+          return;
+        }
         if (connection === 'online') return;
         setConnection('online');
         returned.current();
-      } catch {
+      } catch (error) {
+        if (cancelled || (error instanceof DOMException && error.name === 'AbortError')) return;
         lost();
       }
     };
     const timer = setInterval(() => void check(), connection === 'online' ? 5000 : 1500);
     return () => {
+      cancelled = true;
+      active?.abort();
       clearInterval(timer);
       window.removeEventListener('service-lost', lost);
     };
@@ -138,12 +159,27 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   useEffect(refreshSystem, [refreshSystem]);
   const configure = provider?.editable ? () => setSettings('ai') : undefined;
 
+  const loadTicket = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      loadTicket.current += 1;
+    };
+  }, []);
+
   const load = useCallback(
-    async (pid: string) => {
+    async (pid: string, ticket = ++loadTicket.current) => {
       const [overview, tree, audit] = await Promise.all([api.overview(pid), api.tree(pid), api.audit(pid)]);
+      if (!mounted.current || ticket !== loadTicket.current) return;
       setLoaded({ overview, tree, audit });
       setJob(null);
-      localStorage.setItem(LAST_PROJECT, pid);
+      try {
+        localStorage.setItem(LAST_PROJECT, pid);
+      } catch {
+        // Storage quota does not block opening the project.
+      }
       void refreshProjects();
     },
     [refreshProjects],
@@ -151,17 +187,21 @@ export function App({ onLogout }: { onLogout?: () => void }) {
 
   const follow = useCallback(
     async (started: Job) => {
+      const ticket = ++loadTicket.current;
       setDialog(null);
       let current = started;
       setJob(current);
       try {
         while (current.status === 'running') {
           await pause(200);
+          if (!mounted.current || ticket !== loadTicket.current) return;
           current = await api.job(current.id);
+          if (!mounted.current || ticket !== loadTicket.current) return;
           setJob(current);
         }
-        if (current.status === 'done' && current.project_id) await load(current.project_id);
+        if (current.status === 'done' && current.project_id) await load(current.project_id, ticket);
       } catch (reason) {
+        if (!mounted.current || ticket !== loadTicket.current) return;
         setJob(null);
         report(reason);
       }
@@ -270,7 +310,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     try {
       await api.remove(project.id);
       forgetSession(project.id);
-      if (loaded?.overview.project.id === project.id) setLoaded(null);
+      if (loaded?.overview.project.id === project.id) {
+        loadTicket.current += 1;
+        setLoaded(null);
+      }
       await refreshProjects();
     } catch (reason) {
       report(reason);
@@ -317,6 +360,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           {
             id: 'file.close', title: '关闭项目',
             run: () => {
+              loadTicket.current += 1;
               setLoaded(null);
               localStorage.removeItem(LAST_PROJECT);
             },
@@ -659,14 +703,17 @@ function Workspace({
     [go],
   );
 
+  const sliceTicket = useRef(0);
   const loadSlice = useCallback(
     async (id: string, name: string, depth: number, expand: string[]) => {
+      const ticket = ++sliceTicket.current;
       try {
         const data = await api.slice(pid, id, depth, expand);
+        if (ticket !== sliceTicket.current) return null;
         setSlice({ function: id, name, depth, expand, data });
         return data;
       } catch (reason) {
-        onError(reason);
+        if (ticket === sliceTicket.current) onError(reason);
         return null;
       }
     },
@@ -697,7 +744,8 @@ function Workspace({
     };
     walk(data.root);
     let key = stepKey;
-    while (!keys.has(key)) key = key.slice(0, key.lastIndexOf('.'));
+    while (!keys.has(key) && key.includes('.')) key = key.slice(0, key.lastIndexOf('.'));
+    if (!keys.has(key)) key = data.root.key;
     if (key !== stepKey) setStepKey(key);
   };
 
@@ -854,13 +902,26 @@ function Workspace({
         const data = await api.slice(pid, wanted.function, wanted.depth, wanted.expand).catch(() => null);
         if (!current) return;
         if (data) {
+          const validKeys = new Set<string>();
+          const collectKeys = (node: SliceNode) => {
+            validKeys.add(node.key);
+            node.children.forEach(collectKeys);
+          };
+          collectKeys(data.root);
+          let safeKey = key;
+          while (!validKeys.has(safeKey) && safeKey.includes('.')) {
+            safeKey = safeKey.slice(0, safeKey.lastIndexOf('.'));
+          }
+          if (!validKeys.has(safeKey)) safeKey = data.root.key;
           setSlice({ ...wanted, data });
           changeCollapsed((keys) => folded.forEach((item) => keys.add(item)));
-          setStepKey(key);
+          setStepKey(safeKey);
           setShowTimeline(saved.timeline);
         }
       }
-      if (saved.active && known.has(saved.active.file)) await go({ ...saved.active, restore: true });
+      if (saved.active && known.has(saved.active.file) && sequence.current === 0) {
+        await go({ ...saved.active, restore: true });
+      }
       if (current) setRestored(true);
     };
     void restore();

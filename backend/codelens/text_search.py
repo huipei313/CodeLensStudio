@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -21,6 +22,7 @@ from .scanner import read_text
 
 MAX_LINES = 1000
 TIME_LIMIT = 15.0
+_REGEX_SLOTS = threading.BoundedSemaphore(2)
 _CLIP = 220
 _LEAD = 60
 
@@ -73,6 +75,9 @@ def scan(root: str, paths: list[str], pattern: re.Pattern[str], limit: int, seco
             continue
         lines = []
         for number, line in enumerate(text.split("\n"), 1):
+            if number % 256 == 0 and time.monotonic() > deadline:
+                truncated = True
+                break
             if parts := _segments(line, pattern):
                 if count == limit:
                     truncated = True
@@ -124,6 +129,8 @@ def search(
         raise CodeLensError(f"正则表达式无效：{error}") from error
     if not regex:
         return scan(root, paths, pattern, limit, seconds, True)
+    if not _REGEX_SLOTS.acquire(timeout=min(seconds, 5.0)):
+        raise CodeLensError("当前正在执行其他正则搜索，请稍候再试。", 429)
     request = {"root": root, "paths": paths, "query": query, "case": case, "word": word, "limit": limit}
     try:
         child = subprocess.run(
@@ -135,11 +142,13 @@ def search(
             env=clean_env(),
             creationflags=HIDDEN,
         )
+        return json.loads(child.stdout)
     except subprocess.TimeoutExpired as error:
         raise CodeLensError("这个正则表达式耗时过长，已停止。请写得更具体，或限定文件范围。", 408) from error
-    except (OSError, subprocess.CalledProcessError) as error:
+    except (OSError, subprocess.CalledProcessError, ValueError) as error:
         raise CodeLensError("正则搜索没有完成，请重试。", 500) from error
-    return json.loads(child.stdout)
+    finally:
+        _REGEX_SLOTS.release()
 
 
 def main() -> None:

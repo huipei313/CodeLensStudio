@@ -45,7 +45,11 @@ export const getPrefs = () => current;
 
 export function setPrefs(patch: Partial<Prefs>) {
   current = clean({ ...current, ...patch });
-  localStorage.setItem(KEY, JSON.stringify(current));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(current));
+  } catch {
+    // A full store still keeps preferences for the current session.
+  }
   for (const listener of listeners) listener();
 }
 
@@ -85,6 +89,24 @@ const MAX_SESSIONS = 30;
 export function loadSession(pid: string): SavedSession | null {
   const value = read<SavedSession>(SESSION + pid);
   if (!value || !Array.isArray(value.tabs)) return null;
+  const rawSlice = value.slice;
+  const slice =
+    rawSlice &&
+    typeof rawSlice === 'object' &&
+    typeof rawSlice.function === 'string' &&
+    typeof rawSlice.name === 'string' &&
+    typeof rawSlice.depth === 'number' &&
+    Array.isArray(rawSlice.expand) &&
+    Array.isArray(rawSlice.collapsed)
+      ? {
+          function: rawSlice.function,
+          name: rawSlice.name,
+          depth: Math.min(20, Math.max(1, Math.trunc(rawSlice.depth))),
+          expand: rawSlice.expand.filter((item): item is string => typeof item === 'string'),
+          collapsed: rawSlice.collapsed.filter((item): item is string => typeof item === 'string'),
+          step: typeof rawSlice.step === 'string' && /^0(\.\d+)*$/.test(rawSlice.step) ? rawSlice.step : '0',
+        }
+      : null;
   return {
     saved: 0,
     active: null,
@@ -92,8 +114,8 @@ export function loadSession(pid: string): SavedSession | null {
     inspector: true,
     panel: 'context',
     timeline: false,
-    slice: null,
     ...value,
+    slice,
     tabs: value.tabs.filter((tab) => typeof tab?.path === 'string'),
     view: VIEWS.includes(value.view as View) ? (value.view as View) : 'entries',
   };

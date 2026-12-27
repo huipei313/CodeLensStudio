@@ -99,3 +99,23 @@ def test_child_process_has_no_credentials(tmp_path, monkeypatch):
 
     monkeypatch.setattr(text_search.subprocess, "run", check)
     assert text_search.search(str(tmp_path), ["a.c"], r"int\s", regex=True)["count"] == 1
+
+
+def test_per_line_deadline_truncates_large_file(tmp_path, monkeypatch):
+    (tmp_path / "big.c").write_text(("int alpha;\n" * 600), encoding="utf-8")
+    ticks = iter([0.0, 0.0, 10.0])
+    monkeypatch.setattr(text_search.time, "monotonic", lambda: next(ticks, 10.0))
+    body = text_search.search(str(tmp_path), ["big.c"], "alpha", seconds=1.0)
+    assert body["truncated"] and body["count"] == 255
+
+
+def test_malformed_regex_child_output_returns_500(tmp_path, monkeypatch):
+    (tmp_path / "a.c").write_text("int a;\n", encoding="utf-8")
+    monkeypatch.setattr(
+        text_search.subprocess,
+        "run",
+        lambda *_a, **_k: text_search.subprocess.CompletedProcess([], 0, b"not-json"),
+    )
+    with pytest.raises(text_search.CodeLensError) as error:
+        text_search.search(str(tmp_path), ["a.c"], r"int", regex=True)
+    assert error.value.status == 500

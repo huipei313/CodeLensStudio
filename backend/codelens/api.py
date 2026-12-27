@@ -64,7 +64,13 @@ class NoteUpdate(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_NOTE_LENGTH)
 
 
-def create_app(home: Path | None = None, dist: Path | None = None, *, access_token: str | None = None) -> FastAPI:
+def create_app(
+    home: Path | None = None,
+    dist: Path | None = None,
+    *,
+    access_token: str | None = None,
+    control_token: str | None = None,
+) -> FastAPI:
     store = Store(home)
     studio = Studio(store)
 
@@ -76,7 +82,7 @@ def create_app(home: Path | None = None, dist: Path | None = None, *, access_tok
     app = FastAPI(title="CodeLens Studio", version=__version__, lifespan=lifespan)
     app.state.studio = studio
 
-    access.register(app, access_token)
+    access.register(app, access_token, control_token=control_token)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, _error: RequestValidationError):

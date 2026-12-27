@@ -68,6 +68,71 @@ def test_token_protected_service_is_recognised_before_login(tmp_path, serve):
     assert launcher._already_running(port)
 
 
+def test_token_protected_service_control_and_handover(tmp_path, serve, monkeypatch):
+    access_token = secrets.token_urlsafe(32)
+    control_token = secrets.token_urlsafe(32)
+    home = tmp_path / "home"
+    home.mkdir()
+    app = create_app(home, tmp_path / "dist", access_token=access_token, control_token=control_token)
+    window = FakeWindow(lambda _: None)
+    app.state.window = window
+    app.state.quit = Mock()
+    port = serve(app)
+    (home / "service.json").write_text(json.dumps({"port": port, "control": control_token}), encoding="utf-8")
+
+    # Without any token, both endpoints are refused.
+    assert not launcher._hand_over(port, "C:/work/a")
+    assert not launcher._stop_running(port)
+    app.state.quit.assert_not_called()
+
+    # Using service.json control token (no CODELENS_ACCESS_TOKEN needed).
+    tokens = launcher._resolve_auth(home, port, None)
+    assert tokens == (control_token,)
+    assert launcher._hand_over(port, "C:/work/b", tokens)
+    assert window.activated == [True]
+
+    # Using CODELENS_ACCESS_TOKEN when service.json has no control token.
+    env_tokens = launcher._resolve_auth(tmp_path / "other", port, access_token)
+    assert env_tokens == (access_token,)
+    assert launcher._hand_over(port, None, env_tokens)
+    assert window.activated == [True, False]
+
+    # Remote request cannot use control token.
+    with TestClient(app, base_url="http://192.0.2.1", client=("192.0.2.7", 1)) as remote:
+        headers = {"Authorization": f"Bearer {control_token}"}
+        assert remote.post("/api/system/quit", headers=headers).status_code == 401
+        assert remote.post("/api/system/activate", json={"path": None}, headers=headers).status_code == 401
+    app.state.quit.assert_not_called()
+
+    # Local control token can quit even without access_token (simulate port closing after 202).
+    monkeypatch.setattr(launcher, "_port_in_use", lambda _p: False)
+    assert launcher._stop_running(port, tokens)
+    app.state.quit.assert_called_once()
+
+
+def test_broken_window_does_not_open_browser_when_server_fails(monkeypatch):
+    opened = Mock()
+    monkeypatch.setattr(launcher, "_open_window", opened)
+
+    class BrokenServer:
+        started = False
+
+        def __init__(self):
+            self.config = type("Cfg", (), {"app": type("App", (), {"state": type("S", (), {"window": None, "ends_with_window": True})()})()})()
+
+        def run(self):
+            raise SystemExit(1)
+
+    def create(_ready):
+        return BrokenServer()
+
+    def fail_window(window):
+        window.broken = True
+
+    assert launcher._run_in_window(FakeWindow(fail_window), create, "http://127.0.0.1:1") == 1
+    opened.assert_not_called()
+
+
 def test_port_used_by_another_program(monkeypatch, tmp_path, capsys):
     server = http.server.HTTPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -369,9 +434,11 @@ def test_port_is_chosen_unless_given(monkeypatch):
 def test_stale_record_of_a_service_is_ignored(tmp_path, monkeypatch):
     monkeypatch.setattr(launcher, "_port_in_use", lambda _port: False)
     record = tmp_path / "service.json"
-    for content in ('{"port": 8770}', '{"port": "x"}', "[]", ""):
+    for content in ('{"port": 8770}', '{"port": 70000}', '{"port": -1}', '{"port": "x"}', "[]", ""):
         record.write_text(content, encoding="utf-8")
         assert launcher._find_running(tmp_path, None) is None
+    assert not launcher._can_bind(70000) and not launcher._can_bind(-1)
+    assert not launcher._port_in_use(70000) and not launcher._port_in_use(-1)
 
 
 @windows
@@ -395,7 +462,7 @@ def test_window_state_survives_a_damaged_file(tmp_path):
         file.write_text(json.dumps({**good, **bad}))
         window = desktop.DesktopWindow(tmp_path)
         assert window._look == state and window._bounds == {}
-    for bad in ({"zoom": "large"}, {"back": "white"}, {"text": 7}):
+    for bad in ({"zoom": "large"}, {"back": "white"}, {"back": "x112233"}, {"back": "#112233;color:red"}, {"text": 7}):
         file.write_text(json.dumps({**good, **bad}))
         window = desktop.DesktopWindow(tmp_path)
         assert window._look["dark"] is True and window._look["zoom"] == 1 and window._bounds == {}
@@ -416,6 +483,30 @@ def test_window_needs_a_recent_browser_engine(monkeypatch):
     for change in ({"pv": "109.0.1518.140"}, {"pv": "0.0.0.0"}, {"pv": ""}, {"Release": 378389}):
         monkeypatch.setattr(winreg, "QueryValueEx", lambda _key, name, c=change: ({**values, **c}[name], 0))
         assert not desktop.available()
+
+    # HKLM sentinel "0.0.0.0" must fall back to a valid HKCU per-user runtime.
+    class FakeKey:
+        def __init__(self, root, path):
+            self.root = root
+            self.path = path
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    monkeypatch.setattr(winreg, "OpenKey", FakeKey)
+
+    def per_user(key, name):
+        if name == "Release":
+            return 533320, 0
+        if key.root == winreg.HKEY_LOCAL_MACHINE:
+            return "0.0.0.0", 0
+        return "126.0.2592.81", 0
+
+    monkeypatch.setattr(winreg, "QueryValueEx", per_user)
+    assert desktop.available()
 
 
 def test_helper_programs_of_the_packaged_version(monkeypatch):

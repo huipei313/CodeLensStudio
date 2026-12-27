@@ -50,11 +50,22 @@ def available() -> bool:
         except OSError:
             return None
 
+    def parse_major(value) -> int:
+        match = re.match(r"\d+", str(value or ""))
+        return int(match[0]) if match else 0
+
     machine, user = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
-    runtime = read(machine, rf"SOFTWARE\WOW6432Node\{_RUNTIME}", "pv") or read(user, rf"SOFTWARE\{_RUNTIME}", "pv")
+    candidates = (
+        read(machine, rf"SOFTWARE\WOW6432Node\{_RUNTIME}", "pv"),
+        read(machine, rf"SOFTWARE\{_RUNTIME}", "pv"),
+        read(user, rf"SOFTWARE\{_RUNTIME}", "pv"),
+    )
     framework = read(machine, r"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") or 0
-    major = int((re.match(r"\d+", str(runtime)) or [0])[0])
-    return major >= _RUNTIME_MAJOR and framework >= _NET_462 and importlib.util.find_spec("webview") is not None
+    return (
+        any(parse_major(v) >= _RUNTIME_MAJOR for v in candidates)
+        and framework >= _NET_462
+        and importlib.util.find_spec("webview") is not None
+    )
 
 
 def _on_a_screen(x: int, y: int, width: int, height: int) -> bool:
@@ -66,6 +77,8 @@ def _on_a_screen(x: int, y: int, width: int, height: int) -> bool:
 
 
 def _colour(value: str) -> int:
+    if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        raise ValueError(f"invalid colour: {value!r}")
     red, green, blue = (int(value[i : i + 2], 16) for i in (1, 3, 5))
     return red | green << 8 | blue << 16
 
@@ -74,6 +87,7 @@ class DesktopWindow:
     def __init__(self, home: Path):
         self._home = home
         self._file = home / "window.json"
+        self._lock = threading.Lock()
         self._window = None
         self.broken = False
         self._crashed = -60.0
@@ -142,7 +156,10 @@ class DesktopWindow:
 
     def close(self) -> None:
         if window := self._window:
-            window.destroy()
+            try:
+                window.destroy()
+            except Exception:
+                log.exception("window close failed")
 
     def _splash(self, message: str) -> str:
         icon = base64.b64encode(ICON.read_bytes()).decode()
@@ -219,10 +236,14 @@ class DesktopWindow:
         self._write()
 
     def _write(self) -> None:
-        try:
-            self._file.write_text(json.dumps({**self._bounds, **self._look}), encoding="utf-8")
-        except OSError as error:
-            log.warning("window position was not saved: %s", error)
+        with self._lock:
+            try:
+                self._home.mkdir(parents=True, exist_ok=True)
+                temporary = self._file.with_suffix(".tmp")
+                temporary.write_text(json.dumps({**self._bounds, **self._look}), encoding="utf-8")
+                os.replace(temporary, self._file)
+            except OSError as error:
+                log.warning("window position was not saved: %s", error)
 
     def _paint(self, form) -> None:
         handle = form.Handle.ToInt64()
@@ -239,7 +260,7 @@ class DesktopWindow:
         from System import Func, Object
 
         form = self._window.native if self._window else None
-        if form is None or form.IsDisposed:
+        if form is None or form.IsDisposed or not getattr(form, "IsHandleCreated", True):
             return None
         result: list = []
 
@@ -249,7 +270,11 @@ class DesktopWindow:
             except Exception:
                 log.exception("window request failed")
 
-        form.Invoke(Func[Object](call))
+        try:
+            form.Invoke(Func[Object](call))
+        except Exception:
+            log.exception("window invoke failed")
+            return None
         return result[0] if result else None
 
     def set_look(self, dark: bool, back: str, text: str, zoom: float) -> None:
@@ -289,7 +314,16 @@ class DesktopWindow:
         if self._window is None:
             message_box(message)
             return
-        self._invoke(lambda: message_box(message, self._window.native.Handle.ToInt64()))
+        shown = False
+
+        def show() -> None:
+            nonlocal shown
+            shown = True
+            message_box(message, self._window.native.Handle.ToInt64())
+
+        self._invoke(show)
+        if not shown:
+            message_box(message)
         self.close()
 
 
