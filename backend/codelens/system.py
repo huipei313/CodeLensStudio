@@ -18,7 +18,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import __version__
+from . import __version__, updater
 from .errors import CodeLensError
 from .paths import FROZEN
 from .process import HIDDEN, clean_env
@@ -262,3 +262,5 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
             raise CodeLensError("当前由终端管理服务，请在启动它的终端按 Ctrl+C。", 409)
         app.state.quit()
         return {"stopping": True}
+
+    updater.register(app, store, _reveal)

@@ -31,14 +31,19 @@ info = v.VSVersionInfo(
     ],
 )
 
+build_meta = ROOT / "build/build.json"
+datas = [
+    (str(ROOT / "frontend/dist"), "frontend"),
+    (str(ROOT / "backend/codelens/icon.ico"), "codelens"),
+    (str(collect(ROOT, Path(workpath) / "licenses")), "licenses"),
+]
+if build_meta.is_file():
+    datas.append((str(build_meta), "codelens"))
+
 a = Analysis(
     [str(ROOT / "packaging/launch.py")],
     pathex=[str(ROOT / "backend")],
-    datas=[
-        (str(ROOT / "frontend/dist"), "frontend"),
-        (str(ROOT / "backend/codelens/icon.ico"), "codelens"),
-        (str(collect(ROOT, Path(workpath) / "licenses")), "licenses"),
-    ],
+    datas=datas,
     hiddenimports=["codelens.text_search", "webview.platforms.winforms", "webview.platforms.edgechromium"],
     # Not used by the application, but found next to its dependencies or in the standard library.
     excludes=[

@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Verify backend lint and tests
+        shell: pwsh
+        run: |
+          uv sync --project backend --locked
+          uv run --project backend --offline --locked ruff check backend packaging
+          uv run --project backend --offline --locked pytest backend/tests
+
+      - name: Build Windows packages
+        shell: pwsh
+        run: .\packaging\build.ps1
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $versionLine = Get-Content 'backend/codelens/__init__.py' | Select-String '__version__ = "(\d+\.\d+\.\d+)"'
+          $version = $versionLine.Matches[0].Groups[1].Value
+          $tag = "v$version"
+          $short = $env:GITHUB_SHA.Substring(0, 7)
+          $sums = Get-Content 'dist/SHA256SUMS.txt' -Raw
+          $commits = & git log -n 8 --pretty=format:"- %h %s"
+          $notes = @(
+            "## CodeLens Studio $version ($short)",
+            "",
+            "### Recent Changes",
+            ($commits -join "`n"),
+            "",
+            "### Checksums (SHA-256)",
+            '```',
+            $sums.Trim(),
+            '```'
+          ) -join "`n"
+          $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          [IO.File]::WriteAllText($notesFile, "$notes`n", (New-Object System.Text.UTF8Encoding($false)))
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -f $tag $env:GITHUB_SHA
+          git push origin "refs/tags/$tag" --force
+
+          $assets = @(
+            "dist/CodeLensStudio-Setup-$version.exe",
+            "dist/CodeLensStudio-$version-portable.zip",
+            "dist/update.json",
+            "dist/SHA256SUMS.txt"
+          )
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $exists = $LASTEXITCODE -eq 0
+          $ErrorActionPreference = 'Stop'
+          if ($exists) {
+            gh release upload $tag @assets --clobber
+            gh release edit $tag --title "CodeLens Studio $version ($short)" --notes-file $notesFile --latest
+          } else {
+            gh release create $tag @assets --title "CodeLens Studio $version ($short)" --notes-file $notesFile --latest
+          }

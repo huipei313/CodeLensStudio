@@ -335,3 +335,37 @@ export interface StorageItem {
   files: number;
   clearable: boolean;
 }
+
+export interface UpdateJob {
+  state: 'idle' | 'downloading' | 'verifying' | 'downloaded' | 'installing' | 'error';
+  action: string;
+  done_bytes: number;
+  total_bytes: number;
+  file_path: string;
+  error: string;
+}
+
+export interface UpdateStatus {
+  repo: string;
+  current_version: string;
+  current_commit: string;
+  current_built_at: string;
+  install_mode: 'installed' | 'portable' | 'source';
+  can_overwrite: boolean;
+  checked: boolean;
+  checked_at: number;
+  has_update: boolean;
+  reason: '' | 'version' | 'build';
+  latest_version: string;
+  latest_commit: string;
+  published_at: string;
+  notes: string;
+  html_url: string;
+  setup_name: string;
+  setup_size: number;
+  portable_name: string;
+  portable_size: number;
+  message: string;
+  error: string;
+  job: UpdateJob;
+}

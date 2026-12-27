@@ -51,6 +51,7 @@ import type {
   SliceNode,
   SystemInfo,
   TreeDir,
+  UpdateStatus,
 } from './types';
 
 const CodeEditor = lazy(() => import('./components/CodeEditor'));
@@ -141,6 +142,7 @@ function useConnection(onReturn: () => void): [Connection, () => void] {
 export function App({ onLogout }: { onLogout?: () => void }) {
   const [provider, setProvider] = useState<Provider>();
   const [system, setSystem] = useState<SystemInfo | null>(null);
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const [palette, setPalette] = useState<{ id: number; initial: string } | null>(null);
   const paletteSeq = useRef(0);
@@ -255,6 +257,23 @@ export function App({ onLogout }: { onLogout?: () => void }) {
 
   // The title bar and the scale belong to the window, not to the page.
   const native = system?.native ?? false;
+  const isLocal = system?.local ?? false;
+  useEffect(() => {
+    if (!isLocal || !getPrefs().checkUpdates) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      api.checkUpdate(false).then(
+        (status) => {
+          if (active) setUpdate(status);
+        },
+        () => undefined,
+      );
+    }, 1500);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [isLocal]);
   useEffect(() => {
     if (!native) return;
     const send = () => {
@@ -471,11 +490,25 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           onNoise={saveNoise}
           onEditRules={() => setDialog('noise')}
           onError={report}
+          update={update}
+          onOpenUpdate={() => setSettings('about')}
         />
       )}
       {(job || !loaded) && (
         <StatusBar connection={connection}>
           <span className="grow" />
+          {update?.has_update && (
+            <button
+              type="button"
+              className="status-update"
+              onClick={() => setSettings('about')}
+              title="查看更新内容并手动覆盖安装"
+            >
+              <span className="dot" />
+              发现更新 {update.latest_version}
+              {update.reason === 'build' && update.latest_commit ? ` (${update.latest_commit.slice(0, 7)})` : ''}
+            </button>
+          )}
           {system && <span>版本 {system.version}</span>}
         </StatusBar>
       )}
@@ -500,6 +533,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           section={settings}
           system={system}
           provider={provider}
+          update={update}
+          onUpdate={setUpdate}
+          onInstalling={() => {
+            stopped();
+            window.close();
+          }}
           onProvider={setProvider}
           onClose={() => setSettings(null)}
         />
@@ -527,12 +566,14 @@ interface WorkspaceProps {
   onNoise: (settings: NoiseSettings) => Promise<void>;
   onEditRules: () => void;
   onError: (reason: unknown) => void;
+  update: UpdateStatus | null;
+  onOpenUpdate: () => void;
   provider?: Provider;
   configure?: () => void;
 }
 
 function Workspace({
-  loaded, system, connection, navigator, onPalette, onNoise, onEditRules, onError, provider, configure,
+  loaded, system, connection, navigator, onPalette, onNoise, onEditRules, onError, update, onOpenUpdate, provider, configure,
 }: WorkspaceProps) {
   const { overview, tree, audit } = loaded;
   const pid = overview.project.id;
@@ -1399,6 +1440,18 @@ function Workspace({
         </button>
       )}
       <span className="grow" />
+      {update?.has_update && (
+        <button
+          type="button"
+          className="status-update"
+          onClick={onOpenUpdate}
+          title="查看更新内容并手动覆盖安装"
+        >
+          <span className="dot" />
+          发现更新 {update.latest_version}
+          {update.reason === 'build' && update.latest_commit ? ` (${update.latest_commit.slice(0, 7)})` : ''}
+        </button>
+      )}
       {spot && (
         <>
           {active && <span className="mono clip status-function">{active.name}</span>}

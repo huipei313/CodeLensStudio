@@ -10,10 +10,20 @@ export interface Prefs {
   zoom: number;
   /** Open the last project again when the application starts. */
   restore: boolean;
+  /** Silently check GitHub Releases for updates when the application starts. */
+  checkUpdates: boolean;
 }
 
 const KEY = 'codelens.prefs';
-const DEFAULTS: Prefs = { theme: 'dark', fontSize: 13, wordWrap: false, minimap: false, zoom: 1, restore: true };
+const DEFAULTS: Prefs = {
+  theme: 'dark',
+  fontSize: 13,
+  wordWrap: false,
+  minimap: false,
+  zoom: 1,
+  restore: true,
+  checkUpdates: true,
+};
 export const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20];
 export const ZOOMS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75];
 
@@ -35,6 +45,7 @@ function clean(raw: Partial<Prefs> | null): Prefs {
     minimap: merged.minimap === true,
     zoom: ZOOMS.includes(merged.zoom) ? merged.zoom : DEFAULTS.zoom,
     restore: merged.restore !== false,
+    checkUpdates: merged.checkUpdates !== false,
   };
 }
 

@@ -162,9 +162,9 @@ class SetupWindow : Form
     readonly Button browse = new Button(), action = new Button(), cancel = new Button();
     bool working, finished;
 
-    public SetupWindow()
+    public SetupWindow(string chosen = null)
     {
-        string initial = Product.DefaultFolder();
+        string initial = !string.IsNullOrEmpty(chosen) ? Installer.Resolve(chosen) : Product.DefaultFolder();
         string installed = Product.InstalledVersion(initial);
         // The sizes below are for 96 dpi. They are scaled once, when the layout resumes with all controls present.
         SuspendLayout();
@@ -331,6 +331,13 @@ static class Program
                 bool desktop = !Product.Has(args, "/NODESKTOP") && (first || Product.HasDesktopShortcut(target));
                 bool explorer = !Product.Has(args, "/NOEXPLORER") && (first || Product.HasExplorerVerb(target));
                 Installer.Install(target, desktop, explorer, delegate { });
+                if (Product.Has(args, "/AUTORESTART"))
+                {
+                    ProcessStartInfo relaunch = new ProcessStartInfo(Path.Combine(target, Product.Exe));
+                    relaunch.WorkingDirectory = target;
+                    relaunch.UseShellExecute = true;
+                    Process.Start(relaunch);
+                }
                 return 0;
             }
             catch (Exception error)
@@ -341,7 +348,7 @@ static class Program
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new SetupWindow());
+        Application.Run(new SetupWindow(Product.Value(args, "/D=")));
         return 0;
     }
 }

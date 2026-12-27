@@ -15,6 +15,7 @@ import type {
   TextQuery,
   TextSearch,
   TreeDir,
+  UpdateStatus,
   VariableView,
   WindowLook,
 } from './types';
@@ -110,4 +111,8 @@ export const api = {
   revealHome: () => send<void>('POST', '/api/system/reveal'),
   reveal: (pid: string, path = '') => send<void>('POST', `${base(pid)}/reveal`, { path }),
   quit: () => send<void>('POST', '/api/system/quit'),
+  updateStatus: () => request<UpdateStatus>('/api/system/update'),
+  checkUpdate: (force = true) => send<UpdateStatus>('POST', `/api/system/update/check${query({ force })}`),
+  applyUpdate: (action: 'overwrite' | 'download') =>
+    send<UpdateStatus>('POST', '/api/system/update/apply', { action }),
 };

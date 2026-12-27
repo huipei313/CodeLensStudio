@@ -37,12 +37,23 @@ $versionLine = Get-Content (Join-Path $backend 'codelens\__init__.py') | Select-
 $version = $versionLine.Matches[0].Groups[1].Value
 Write-Host "CodeLens Studio $version"
 
+$commit = ''
+$ErrorActionPreference = 'Continue'
+$gitOut = & git -C $root rev-parse HEAD 2>$null
+if ($LASTEXITCODE -eq 0 -and $gitOut) { $commit = "$gitOut".Trim() }
+$ErrorActionPreference = 'Stop'
+$builtAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
 Invoke-Tool 'uv' @('sync', '--project', $backend, '--locked', '--group', 'build')
 if (-not $SkipFrontend) {
     Invoke-Tool 'npm.cmd' @('--prefix', $frontend, 'ci')
     Invoke-Tool 'npm.cmd' @('--prefix', $frontend, 'run', 'build')
 }
 foreach ($folder in $work, $dist) { New-Item -ItemType Directory -Force $folder | Out-Null }
+
+$buildMeta = @{ version = $version; commit = $commit; built_at = $builtAt } | ConvertTo-Json -Compress
+[IO.File]::WriteAllText((Join-Path $work 'build.json'), $buildMeta, $utf8NoBom)
 
 $python = Join-Path $backend '.venv\Scripts\python.exe'
 Invoke-Tool $python @(
@@ -78,6 +89,32 @@ New-Zip $app $payload $false
 $setup = Join-Path $dist "CodeLensStudio-Setup-$version.exe"
 Invoke-Tool $csc ($options + "/resource:$payload,payload.zip" + "/out:$setup" + (Join-Path $source 'Setup.cs') + $shared)
 Remove-Item (Join-Path $app 'Uninstall.exe'), $payload
+
+$portableName = "CodeLensStudio-$version-portable.zip"
+$setupName = "CodeLensStudio-Setup-$version.exe"
+$portableItem = Get-Item (Join-Path $dist $portableName)
+$setupItem = Get-Item (Join-Path $dist $setupName)
+$portableHash = (Get-FileHash $portableItem.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+$setupHash = (Get-FileHash $setupItem.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+
+$sums = @(
+    "$setupHash  $setupName",
+    "$portableHash  $portableName"
+) -join "`n"
+[IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS.txt'), "$sums`n", $utf8NoBom)
+
+$updateMeta = [ordered]@{
+    version = $version
+    commit = $commit
+    published_at = $builtAt
+    setup_name = $setupName
+    setup_size = $setupItem.Length
+    setup_sha256 = $setupHash
+    portable_name = $portableName
+    portable_size = $portableItem.Length
+    portable_sha256 = $portableHash
+} | ConvertTo-Json
+[IO.File]::WriteAllText((Join-Path $dist 'update.json'), "$updateMeta`n", $utf8NoBom)
 
 Get-ChildItem $dist -File -Filter "*$version*" | ForEach-Object {
     '{0}  {1:N1} MB  SHA256 {2}' -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_.FullName).Hash

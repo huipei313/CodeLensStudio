@@ -55,7 +55,7 @@ npm.cmd --prefix frontend run build
 | `codelens/views.py` | 把分析结果整理成接口返回的数据 |
 | `codelens/access.py` | 本机/回环校验、局域网令牌会话鉴权与本机控制令牌 |
 | `codelens/desktop.py` | WebView2 原生桌面窗口、主题同步、目录选择与状态持久化 |
-| `codelens/system.py` | 桌面系统集成（关于、存储概览、目录浏览、定位、退出） |
+| `codelens/system.py`、`updater.py` | 桌面系统集成与 GitHub Releases 更新检查、校验及手动覆盖启动 |
 | `codelens/paths.py`、`process.py` | 源码/打包双模式路径解析与子进程凭据剥离 |
 | `codelens/api.py` | FastAPI 接口与静态托管 |
 | `codelens/errors.py` | 可以直接展示给用户的错误 |
@@ -84,3 +84,4 @@ npm.cmd --prefix frontend run build
 - `packaging/installer/*.cs` 使用 Windows 自带的 C# 5 编译器（`.NET Framework 4.x`），不要使用 C# 6+ 语法。
 - 服务默认只监听 `127.0.0.1`；局域网模式必须提供强随机 `CODELENS_ACCESS_TOKEN`，且系统操作与 AI 设置仅限服务本机回环地址。
 - 文件读取接口只能访问已扫描的项目内文件；`Delete` 项目保留笔记、手册、锚点和学习缓存，不删除本地源目录。
+- 每次推送到 `main` 由 `.github/workflows/release.yml` 自动发布 GitHub Releases；软件启动静默检查新版本（可关），下载覆盖需用户手动确认并校验 SHA-256。本仓库以 GNU AGPL-3.0 开源（见根目录 `LICENSE`）。
