@@ -1,6 +1,6 @@
 [project]
 name = "codelens-studio"
-version = "0.6.0"
+version = "0.6.1"
 description = "CodeLens Studio backend: deterministic static analysis for embedded and systems code"
 requires-python = ">=3.12,<3.13"
 dependencies = [
