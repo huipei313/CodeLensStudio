@@ -1,0 +1,71 @@
+# Builds the Windows program into dist\:
+#   CodeLensStudio-Setup-<version>.exe      installer for the current user
+#   CodeLensStudio-<version>-portable.zip   the same program without an installer
+#   .\packaging\build.ps1               full build
+#   .\packaging\build.ps1 -SkipFrontend reuse frontend\dist
+param([switch]$SkipFrontend)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$backend = Join-Path $root 'backend'
+$frontend = Join-Path $root 'frontend'
+$work = Join-Path $root 'build'
+$dist = Join-Path $root 'dist'
+$source = Join-Path $PSScriptRoot 'installer'
+
+function Invoke-Tool([string]$Command, [string[]]$Arguments) {
+    # Tools report progress on stderr, which PowerShell 5.1 would treat as a failure when redirected.
+    $ErrorActionPreference = 'Continue'
+    & $Command @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Command failed with exit code $LASTEXITCODE." }
+}
+
+$versionLine = Get-Content (Join-Path $backend 'codelens\__init__.py') | Select-String '__version__ = "(\d+\.\d+\.\d+)"'
+$version = $versionLine.Matches[0].Groups[1].Value
+Write-Host "CodeLens Studio $version"
+
+Invoke-Tool 'uv' @('sync', '--project', $backend, '--locked', '--group', 'build')
+if (-not $SkipFrontend) {
+    Invoke-Tool 'npm.cmd' @('--prefix', $frontend, 'ci')
+    Invoke-Tool 'npm.cmd' @('--prefix', $frontend, 'run', 'build')
+}
+foreach ($folder in $work, $dist) { New-Item -ItemType Directory -Force $folder | Out-Null }
+
+$python = Join-Path $backend '.venv\Scripts\python.exe'
+Invoke-Tool $python @(
+    '-m', 'PyInstaller', '--noconfirm', '--clean', '--log-level', 'WARN',
+    '--distpath', (Join-Path $work 'app'), '--workpath', (Join-Path $work 'pyinstaller'),
+    (Join-Path $PSScriptRoot 'codelens.spec')
+)
+$app = Join-Path $work 'app\CodeLensStudio'
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+function New-Zip([string]$Folder, [string]$Target, [bool]$WithFolder) {
+    Remove-Item $Target -ErrorAction SilentlyContinue
+    $level = [IO.Compression.CompressionLevel]::Optimal
+    [IO.Compression.ZipFile]::CreateFromDirectory($Folder, $Target, $level, $WithFolder)
+}
+New-Zip $app (Join-Path $dist "CodeLensStudio-$version-portable.zip") $true
+
+# The C# compiler is part of the .NET Framework, which every supported Windows has.
+$csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$build = Join-Path $work 'Build.cs'
+Set-Content $build "static class Build { public const string Version = `"$version`"; }" -Encoding ASCII
+$options = @(
+    '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001', '/warnaserror+',
+    '/reference:System.dll', '/reference:System.Core.dll', '/reference:Microsoft.CSharp.dll',
+    '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll',
+    '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
+    "/win32icon:$(Join-Path $backend 'codelens\icon.ico')", "/win32manifest:$(Join-Path $source 'app.manifest')"
+)
+$shared = @((Join-Path $source 'Common.cs'), $build)
+Invoke-Tool $csc ($options + "/out:$(Join-Path $app 'Uninstall.exe')" + (Join-Path $source 'Uninstall.cs') + $shared)
+$payload = Join-Path $work 'payload.zip'
+New-Zip $app $payload $false
+$setup = Join-Path $dist "CodeLensStudio-Setup-$version.exe"
+Invoke-Tool $csc ($options + "/resource:$payload,payload.zip" + "/out:$setup" + (Join-Path $source 'Setup.cs') + $shared)
+Remove-Item (Join-Path $app 'Uninstall.exe'), $payload
+
+Get-ChildItem $dist -File -Filter "*$version*" | ForEach-Object {
+    '{0}  {1:N1} MB  SHA256 {2}' -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_.FullName).Hash
+}

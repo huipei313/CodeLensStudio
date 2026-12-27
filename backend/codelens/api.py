@@ -15,14 +15,15 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, access, compiler, lessons, manuals, memory, report, svd, views
+from . import __version__, access, compiler, lessons, manuals, memory, report, svd, system, text_search, views
 from .errors import CodeLensError
 from .noise import NoiseSettingsError
+from .paths import FRONTEND
 from .slicer import DEFAULT_DEPTH, build_slice
 from .store import MAX_NOTE_LENGTH, Store
 from .workspace import Studio
 
-DEFAULT_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+DEFAULT_DIST = FRONTEND
 
 # Windows takes these types from the registry, where other software sometimes maps .js to text/plain.
 mimetypes.add_type("text/javascript", ".js")
@@ -191,6 +192,22 @@ def create_app(home: Path | None = None, dist: Path | None = None, *, access_tok
     def search(pid: str, q: Annotated[str, Query(max_length=200)]) -> list[dict]:
         return views.search(studio.workspace(pid), q)
 
+    @app.get("/api/projects/{pid}/text")
+    def full_text(
+        pid: str,
+        q: Annotated[str, Query(max_length=300)],
+        regex: bool = False,
+        case: bool = False,
+        word: bool = False,
+        include: Annotated[str, Query(max_length=300)] = "",
+    ) -> dict:
+        workspace = studio.workspace(pid)
+        noise, hidden = workspace.graph.file_noise, workspace.hidden
+        visible = [p for p in workspace.graph.files if not (noise[p] and noise[p].category in hidden)]
+        paths = sorted((p for p in visible if text_search.matches_filter(p, include)), key=str.lower)
+        found = text_search.search(str(workspace.root), paths, q, regex=regex, case=case, word=word)
+        return {**found, "hidden_files": len(workspace.graph.files) - len(visible)}
+
     @app.put("/api/projects/{pid}/noise")
     def update_noise(pid: str, body: NoiseUpdate) -> dict:
         studio.update_settings(pid, body.model_dump())
@@ -221,11 +238,9 @@ def create_app(home: Path | None = None, dist: Path | None = None, *, access_tok
 
     @app.get("/api/projects/{pid}/notes/export")
     def export_notes(pid: str) -> Response:
-        store.project(pid)
+        project = store.project(pid)
         document = {"format": "codelens-notes", "version": 1, "notes": store.notes(pid)}
-        return JSONResponse(
-            document, headers={"Content-Disposition": f'attachment; filename="codelens-notes-{pid}.json"'}
-        )
+        return JSONResponse(document, headers=views.attachment(project, "读码笔记.json"))
 
     @app.post("/api/projects/{pid}/notes/import")
     def import_notes(pid: str, document: dict) -> dict:
@@ -238,6 +253,7 @@ def create_app(home: Path | None = None, dist: Path | None = None, *, access_tok
     svd.register(app, studio, store)
     lessons.register(app, studio, store)
     report.register(app, studio, store)
+    system.register(app, studio, store)
 
     # ---- frontend ----------------------------------------------------------------------------------
 

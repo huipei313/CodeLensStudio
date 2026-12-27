@@ -3,6 +3,7 @@ import { api } from '../api';
 import { baseName } from '../labels';
 import type { Note, Place } from '../types';
 import { Icon } from './Icon';
+import { confirmAction, toast } from './Overlays';
 
 interface Props {
   pid: string;
@@ -32,7 +33,10 @@ export function NotesSection({ pid, notes, target, go, onChange, onError }: Prop
   };
 
   const add = async () => {
-    if (target && draft.trim() && (await attempt(() => api.addNote(pid, { ...target, text: draft.trim() })))) setDraft('');
+    if (target && draft.trim() && (await attempt(() => api.addNote(pid, { ...target, text: draft.trim() })))) {
+      setDraft('');
+      toast('笔记已添加');
+    }
   };
   const save = async () => {
     if (editing?.text.trim() && (await attempt(() => api.updateNote(pid, editing.id, editing.text.trim())))) {
@@ -67,6 +71,7 @@ export function NotesSection({ pid, notes, target, go, onChange, onError }: Prop
           rows={3}
           placeholder="记录这一行的理解或疑问"
           aria-label="新笔记"
+          id="new-note"
           disabled={!target}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
@@ -102,7 +107,12 @@ export function NotesSection({ pid, notes, target, go, onChange, onError }: Prop
               className="icon-button"
               title="删除"
               onClick={() => {
-                if (window.confirm('删除这条笔记？')) void attempt(() => api.deleteNote(pid, note.id));
+                void confirmAction({
+                  title: '删除笔记',
+                  message: `“${note.text.slice(0, 80)}${note.text.length > 80 ? '…' : ''}”会被永久删除。`,
+                  action: '删除',
+                  danger: true,
+                }).then((yes) => yes && attempt(() => api.deleteNote(pid, note.id)));
               }}
             >
               <Icon name="trash" size={14} />

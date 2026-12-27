@@ -39,28 +39,6 @@
 .lesson-outline button { padding: 4px 0; width: 100%; }
 .lesson-outline button:hover { background: var(--hover); }
 .lesson-outline .sub { margin-left: auto; }
-@media (max-width: 1150px) {
-  .topbar .brand span { display: none; }
-  .topbar .project-name { max-width: 13vw; }
-}
-@media (max-width: 850px) {
-  .topbar { flex-wrap: wrap; height: auto; padding: 7px; gap: 5px; }
-  .topbar .search { order: 1; width: 100%; }
-  .topbar .popover { position: fixed; left: 6px; right: 6px; width: auto; top: 46px; }
-  .topbar .results { top: 80px; }
-  .topbar .button { padding: 0 6px; }
-}
 @media (max-width: 600px) {
-  .topbar .brand, .topbar .button > .icon { display: none; }
-  .stepbar-main .button { padding: 0 6px; }
-  .step-info { max-height: 40px; overflow: auto; }
-  .topbar .menu .button { max-width: 22vw; }
-  .topbar:has(.logout) .search { width: calc(100% - 58px); }
-  .topbar .logout { order: 2; }
-  .workspace, .workspace:has(.right-wrap.tools) { grid-template: minmax(110px, 1fr) minmax(120px, 1.4fr) minmax(150px, 2fr) / minmax(0, 1fr); overflow-y: auto; }
-  .workspace .panel.left { grid-area: 1 / 1; width: 100% !important; max-width: none; border-bottom: 1px solid var(--line); }
-  .workspace .splitter { display: none; }
-  .workspace .center { grid-area: 2 / 1; }
-  .workspace .right-wrap { grid-area: 3 / 1; }
   .learning { padding: 10px; gap: 10px; }
 }

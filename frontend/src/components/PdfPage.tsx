@@ -1,6 +1,8 @@
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist';
-import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+// The standard build relies on functions that WebView2 runtimes of the last years do not have yet. There it
+// waits forever instead of reporting an error. The legacy build brings them along.
+import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import worker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import type { Anchor, PageRect, Place } from '../types';
 
 GlobalWorkerOptions.workerSrc = worker;

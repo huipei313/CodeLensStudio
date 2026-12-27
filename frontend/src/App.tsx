@@ -1,26 +1,39 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, request } from './api';
-import { AiSettings, type Provider } from './components/AiSettings';
+import { runCommand, useCommands, useShortcuts } from './commands';
+import type { Provider } from './components/AiSettings';
 import { Learning } from './components/Learning';
 import { Assembly } from './components/Assembly';
 import { Manuals } from './components/Manuals';
 import { Memory } from './components/Memory';
 import { matchRegister, Registers } from './components/Registers';
 import { AuditPanel } from './components/AuditPanel';
-import { CodeEditor } from './components/CodeEditor';
+import { CodeEditor, wordAtCursor } from './components/CodeEditor';
 import { ContextPanel } from './components/ContextPanel';
+import { EditorTabs } from './components/EditorTabs';
 import { EntryList, Timeline, useCollapsed } from './components/EntryPanel';
 import { FileTree } from './components/FileTree';
 import { Progress, Summary, Welcome } from './components/Home';
-import { Icon } from './components/Icon';
+import { Icon, type IconName } from './components/Icon';
 import { ImportDialog } from './components/ImportDialog';
 import type { CodeSource } from './components/InlineCallee';
 import { NoiseDialog } from './components/NoiseDialog';
+import { NotesPanel } from './components/NotesPanel';
 import { NotesSection } from './components/NotesSection';
+import { confirmAction, copyText, Overlays, toast } from './components/Overlays';
+import { type Navigator, Palette } from './components/Palette';
+import { SearchPanel, type SearchRequest } from './components/SearchPanel';
+import { SettingsDialog, type SettingsSection } from './components/SettingsDialog';
 import { Splitter, useWidth } from './components/Splitter';
+import { type Connection, StatusBar } from './components/StatusBar';
 import { StepBar } from './components/StepBar';
 import { TopBar } from './components/TopBar';
 import { callsFromFunction, callsFromSlice } from './inline';
+import { baseName, LANGUAGE } from './labels';
+import type { monaco } from './monaco';
+import {
+  forgetSession, getPrefs, loadSession, type OpenTab, saveSession, setPrefs, usePrefs, type View, ZOOMS,
+} from './prefs';
 import type {
   Anchor,
   SourceSelection,
@@ -36,10 +49,17 @@ import type {
   SearchHit,
   Slice,
   SliceNode,
+  SystemInfo,
   TreeDir,
 } from './types';
 
-type Tab = 'entries' | 'files' | 'audit';
+const views: Record<View, { label: string; title: string; icon: IconName; key: string }> = {
+  entries: { label: '主干', title: '执行主干', icon: 'slice', key: 'Ctrl+Shift+Y' },
+  files: { label: '文件', title: '文件', icon: 'files', key: 'Ctrl+Shift+E' },
+  search: { label: '搜索', title: '全文搜索', icon: 'search', key: 'Ctrl+Shift+F' },
+  audit: { label: '审计', title: '安全审计', icon: 'shield', key: 'Ctrl+Shift+A' },
+  notes: { label: '笔记', title: '读码笔记', icon: 'note', key: 'Ctrl+Shift+M' },
+};
 const panels = { context: '上下文', learning: '学习', registers: '寄存器', assembly: '汇编', memory: '内存', manuals: '手册' };
 type Panel = keyof typeof panels;
 const noHighlights: number[] = [];
@@ -61,28 +81,66 @@ interface SliceState {
 const LAST_PROJECT = 'codelens.project';
 const DEFAULT_DEPTH = 6;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const download = (url: string) => {
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = '';
+  link.click();
+};
+
+/** Notices when the service goes away and when it answers again. */
+function useConnection(onReturn: () => void): [Connection, () => void] {
+  const [connection, setConnection] = useState<Connection>('online');
+  const returned = useRef(onReturn);
+  returned.current = onReturn;
+  useEffect(() => {
+    if (connection === 'stopped') return;
+    const lost = () => setConnection('lost');
+    window.addEventListener('service-lost', lost);
+    const check = async () => {
+      try {
+        await fetch('/api/session', { cache: 'no-store' });
+        if (connection === 'online') return;
+        setConnection('online');
+        returned.current();
+      } catch {
+        lost();
+      }
+    };
+    const timer = setInterval(() => void check(), connection === 'online' ? 5000 : 1500);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('service-lost', lost);
+    };
+  }, [connection]);
+  return [connection, () => setConnection('stopped')];
+}
 
 export function App({ onLogout }: { onLogout?: () => void }) {
   const [provider, setProvider] = useState<Provider>();
-  const [showSettings, setShowSettings] = useState(false);
-  useEffect(() => {
-    request<Provider>('/api/ai/settings').then(setProvider, () => setProvider(undefined));
-  }, []);
-  const configure = provider?.editable ? () => setShowSettings(true) : undefined;
+  const [system, setSystem] = useState<SystemInfo | null>(null);
+  const [settings, setSettings] = useState<SettingsSection | null>(null);
+  const [palette, setPalette] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [job, setJob] = useState<Job | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [dialog, setDialog] = useState<'local' | 'github' | 'noise' | null>(null);
-  const [error, setError] = useState('');
-  const [hit, setHit] = useState<SearchHit | null>(null);
+  const navigator = useRef<Navigator | null>(null);
+  const prefs = usePrefs();
+  useShortcuts();
 
-  const report = useCallback((reason: unknown) => setError((reason as Error).message), []);
+  const report = useCallback((reason: unknown) => toast((reason as Error).message, 'error'), []);
   const refreshProjects = useCallback(() => api.projects().then(setProjects, report), [report]);
+  const refreshSystem = useCallback(() => {
+    request<Provider>('/api/ai/settings').then(setProvider, () => setProvider(undefined));
+    api.system().then(setSystem, () => setSystem(null));
+  }, []);
+  useEffect(refreshSystem, [refreshSystem]);
+  const configure = provider?.editable ? () => setSettings('ai') : undefined;
 
   const load = useCallback(
     async (pid: string) => {
       const [overview, tree, audit] = await Promise.all([api.overview(pid), api.tree(pid), api.audit(pid)]);
-      setHit(null);
       setLoaded({ overview, tree, audit });
       setJob(null);
       localStorage.setItem(LAST_PROJECT, pid);
@@ -94,7 +152,6 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const follow = useCallback(
     async (started: Job) => {
       setDialog(null);
-      setError('');
       let current = started;
       setJob(current);
       try {
@@ -124,21 +181,95 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     [follow, load, report],
   );
 
+  /** Open the folder that Explorer or the command line asked for. */
+  const openLaunched = useCallback(async () => {
+    const { path } = await api.launch();
+    if (!path) return false;
+    setSettings(null);
+    setPalette(null);
+    try {
+      await follow(await api.importLocal(path));
+    } catch (reason) {
+      report(reason);
+    }
+    return true;
+  }, [follow, report]);
+
   useEffect(() => {
+    const start = async () => {
+      const found = await api.projects();
+      setProjects(found);
+      if (await openLaunched()) return;
+      const last = found.find((project) => project.id === localStorage.getItem(LAST_PROJECT));
+      // A loaded project means the page was only refreshed. Otherwise the application has just started.
+      if (last && (last.loaded || getPrefs().restore)) await open(last);
+    };
+    start().catch(report);
+    const again = () => void openLaunched().catch(report);
+    window.addEventListener('codelens-launch', again);
+    return () => window.removeEventListener('codelens-launch', again);
+  }, [open, openLaunched, report]);
+
+  // The title bar and the scale belong to the window, not to the page.
+  const native = system?.native ?? false;
+  useEffect(() => {
+    if (!native) return;
+    const send = () => {
+      const style = getComputedStyle(document.documentElement);
+      const dark = document.documentElement.dataset.theme !== 'light';
+      const colour = (name: string) => style.getPropertyValue(name).trim();
+      api.windowLook({ dark, back: colour('--panel'), text: colour('--soft'), zoom: getPrefs().zoom }).catch(() => undefined);
+    };
+    send();
+    const themes = new MutationObserver(send);
+    themes.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    return () => themes.disconnect();
+  }, [native, prefs.zoom]);
+
+  // The service ends when the last window closes, which it notices by this connection being dropped.
+  // A browser allows few connections per address, so all windows share one: the others wait for the lock.
+  const endsWithWindow = system?.ends_with_window ?? false;
+  useEffect(() => {
+    if (!endsWithWindow) return;
+    const done = new AbortController();
+    const hold = () =>
+      new Promise<void>((resolve) => {
+        const source = new EventSource('/api/system/page');
+        done.signal.addEventListener('abort', () => {
+          source.close();
+          resolve();
+        });
+      });
+    window.navigator.locks.request('codelens-window', { signal: done.signal }, hold).catch(() => undefined);
+    return () => done.abort();
+  }, [endsWithWindow]);
+
+  const [connection, stopped] = useConnection(() => {
+    refreshSystem();
+    if (!loaded) {
+      void refreshProjects();
+      return;
+    }
+    // A restarted service has to load the project again; the workspace then restores its own state.
     api.projects().then((found) => {
       setProjects(found);
-      const last = found.find((project) => project.id === localStorage.getItem(LAST_PROJECT));
-      // Reloading the page returns to the project; after a service restart it has to be opened again.
-      if (last?.loaded) load(last.id).catch(report);
+      const current = found.find((project) => project.id === loaded.overview.project.id);
+      if (current && !current.loaded) void open(current);
     }, report);
-  }, [load, report]);
+  });
 
   const remove = async (project: Project) => {
-    const detail =
-      project.kind === 'github' ? '本机缓存的克隆会被删除，' : '本地目录不受影响，';
-    if (!window.confirm(`从列表移除 ${project.name}？${detail}读码笔记、手册和锚点会保留。`)) return;
+    const detail = project.kind === 'github' ? '本机缓存的克隆会被删除，' : '本地目录不受影响，';
+    const yes = await confirmAction({
+      title: `移除 ${project.name}`,
+      message: `${detail}读码笔记、手册和锚点会保留，重新打开后可以继续使用。`,
+      action: '从列表移除',
+      danger: project.kind === 'github',
+    });
+    if (!yes) return;
     try {
       await api.remove(project.id);
+      forgetSession(project.id);
       if (loaded?.overview.project.id === project.id) setLoaded(null);
       await refreshProjects();
     } catch (reason) {
@@ -146,53 +277,109 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     }
   };
 
-  const saveNoise = async (settings: NoiseSettings) => {
+  const saveNoise = async (noise: NoiseSettings) => {
     if (!loaded) return;
     const pid = loaded.overview.project.id;
-    const overview = await api.saveNoise(pid, settings);
+    const overview = await api.saveNoise(pid, noise);
     const [tree, audit] = await Promise.all([api.tree(pid), api.audit(pid)]);
     setLoaded({ overview, tree, audit });
   };
 
-  const searchInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        event.stopPropagation();
-        searchInput.current?.focus();
-        searchInput.current?.select();
-      }
-    };
-    window.addEventListener('keydown', shortcut, true);
-    return () => window.removeEventListener('keydown', shortcut, true);
-  }, []);
+  const quit = async () => {
+    const yes = await confirmAction({
+      title: '退出 CodeLens Studio',
+      message: '本机服务会停止，其他已打开的窗口也无法继续使用。阅读位置和笔记已经保存。',
+      action: '退出',
+    });
+    if (!yes) return;
+    try {
+      await api.quit();
+      stopped();
+      window.close();
+    } catch (reason) {
+      report(reason);
+    }
+  };
 
+  const zoomBy = (step: number) => setPrefs({ zoom: ZOOMS[ZOOMS.indexOf(prefs.zoom) + step] ?? prefs.zoom });
+  const busy = job?.status === 'running';
+  const project = loaded?.overview.project;
+  useCommands('app', [
+    { id: 'file.open', title: '打开本地目录…', keys: ['Ctrl+O'], enabled: !busy, run: () => setDialog('local') },
+    { id: 'file.github', title: '导入 GitHub 仓库…', enabled: !busy, run: () => setDialog('github') },
+    ...(project && !job
+      ? [
+          {
+            id: 'file.rescan', keys: ['F5'], run: () => void open(project, true),
+            title: project.kind === 'github' ? '重新克隆并分析' : '重新扫描并分析',
+          },
+          { id: 'file.noise', title: '降噪规则…', run: () => setDialog('noise') },
+          {
+            id: 'file.close', title: '关闭项目',
+            run: () => {
+              setLoaded(null);
+              localStorage.removeItem(LAST_PROJECT);
+            },
+          },
+          {
+            id: 'file.report', title: '导出 Markdown 学习报告',
+            run: () => {
+              download(api.reportUrl(project.id));
+              toast('正在导出学习报告');
+            },
+          },
+          { id: 'file.notes', title: '导出笔记 JSON', run: () => download(api.exportNotesUrl(project.id)) },
+        ]
+      : []),
+    { id: 'app.settings', title: '设置…', keys: ['Ctrl+,'], run: () => setSettings('appearance') },
+    ...(onLogout ? [{ id: 'app.logout', title: '退出登录', run: onLogout }] : []),
+    ...(system?.can_quit ? [{ id: 'app.quit', title: '退出 CodeLens Studio', run: () => void quit() }] : []),
+    { id: 'app.palette', title: '命令面板', keys: ['Ctrl+Shift+P', 'F1'], run: () => setPalette('>') },
+    { id: 'go.anything', title: '转到文件或符号…', keys: ['Ctrl+P', 'Ctrl+K'], run: () => setPalette(loaded && !job ? '' : '>') },
+    {
+      id: 'view.wrap', title: '自动换行', keys: ['Alt+Z'], checked: prefs.wordWrap,
+      run: () => setPrefs({ wordWrap: !prefs.wordWrap }),
+    },
+    { id: 'view.minimap', title: '缩略图', checked: prefs.minimap, run: () => setPrefs({ minimap: !prefs.minimap }) },
+    {
+      id: 'view.theme', title: '切换深色与浅色主题',
+      run: () => setPrefs({ theme: document.documentElement.dataset.theme === 'light' ? 'dark' : 'light' }),
+    },
+    ...(native
+      ? [
+          { id: 'view.zoomIn', title: '放大界面', keys: ['Ctrl+=', 'Ctrl+Shift+='], enabled: prefs.zoom < ZOOMS.at(-1)!, run: () => zoomBy(1) },
+          { id: 'view.zoomOut', title: '缩小界面', keys: ['Ctrl+-'], enabled: prefs.zoom > ZOOMS[0], run: () => zoomBy(-1) },
+          { id: 'view.zoomReset', title: '恢复界面大小', keys: ['Ctrl+0'], enabled: prefs.zoom !== 1, run: () => setPrefs({ zoom: 1 }) },
+        ]
+      : []),
+    { id: 'help.keys', title: '快捷键', run: () => setSettings('keys') },
+    { id: 'help.about', title: '关于', run: () => setSettings('about') },
+  ]);
+
+  useEffect(() => {
+    if (!project || job) document.title = 'CodeLens Studio';
+  }, [project, job]);
+
+  if (connection === 'stopped') {
+    return (
+      <main className="access">
+        <div className="stopped">
+          <h1><img src="/icon.svg" alt="" width={24} />CodeLens Studio 已退出</h1>
+          <p className="muted">可以关闭这个窗口。再次启动后会回到刚才的阅读位置。</p>
+        </div>
+      </main>
+    );
+  }
   return (
     <div className="app">
       <TopBar
         overview={loaded?.overview ?? null}
         projects={projects}
-        busy={job?.status === 'running'}
-        searchInput={searchInput}
-        onImport={setDialog}
-        onSwitch={(project) => void open(project)}
-        onRemove={(project) => void remove(project)}
-        onRefresh={() => loaded && void open(loaded.overview.project, true)}
-        onHit={(found) => setHit({ ...found })}
-        onSettings={configure}
+        busy={busy}
+        onSwitch={(target) => void open(target)}
+        onRemove={(target) => void remove(target)}
         onLogout={onLogout}
       />
-      {showSettings && provider && <AiSettings current={provider} onSave={setProvider} onClose={() => setShowSettings(false)} />}
-      {error && (
-        <div className="banner" role="alert">
-          <Icon name="warning" />
-          <span className="grow">{error}</span>
-          <button type="button" className="icon-button" onClick={() => setError('')} title="关闭">
-            <Icon name="close" />
-          </button>
-        </div>
-      )}
       {job ? (
         <Progress job={job} onDismiss={() => setJob(null)} />
       ) : loaded ? (
@@ -201,16 +388,34 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           loaded={loaded}
           provider={provider}
           configure={configure}
-          hit={hit}
+          system={system}
+          connection={connection}
+          navigator={navigator}
+          onPalette={setPalette}
           onNoise={saveNoise}
           onEditRules={() => setDialog('noise')}
           onError={report}
         />
       ) : (
-        <Welcome projects={projects} onImport={setDialog} onOpen={(project) => void open(project)} />
+        <Welcome
+          projects={projects}
+          onOpen={(target) => void open(target)}
+          onRemove={(target) => void remove(target)}
+        />
+      )}
+      {(job || !loaded) && (
+        <StatusBar connection={connection}>
+          <span className="grow" />
+          {system && <span>版本 {system.version}</span>}
+        </StatusBar>
       )}
       {(dialog === 'local' || dialog === 'github') && (
-        <ImportDialog mode={dialog} onClose={() => setDialog(null)} onStarted={(started) => void follow(started)} />
+        <ImportDialog
+          mode={dialog}
+          canPick={system?.can_pick ?? false}
+          onClose={() => setDialog(null)}
+          onStarted={(started) => void follow(started)}
+        />
       )}
       {dialog === 'noise' && loaded && (
         <NoiseDialog
@@ -220,13 +425,35 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           onClose={() => setDialog(null)}
         />
       )}
+      {settings && (
+        <SettingsDialog
+          section={settings}
+          system={system}
+          provider={provider}
+          onProvider={setProvider}
+          onClose={() => setSettings(null)}
+        />
+      )}
+      {palette !== null && (
+        <Palette
+          key={palette}
+          pid={loaded && !job ? loaded.overview.project.id : null}
+          initial={palette}
+          navigator={navigator.current}
+          onClose={() => setPalette(null)}
+        />
+      )}
+      <Overlays />
     </div>
   );
 }
 
 interface WorkspaceProps {
   loaded: Loaded;
-  hit: SearchHit | null;
+  system: SystemInfo | null;
+  connection: Connection;
+  navigator: RefObject<Navigator | null>;
+  onPalette: (initial: string) => void;
   onNoise: (settings: NoiseSettings) => Promise<void>;
   onEditRules: () => void;
   onError: (reason: unknown) => void;
@@ -234,13 +461,25 @@ interface WorkspaceProps {
   configure?: () => void;
 }
 
-function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, configure }: WorkspaceProps) {
+function Workspace({
+  loaded, system, connection, navigator, onPalette, onNoise, onEditRules, onError, provider, configure,
+}: WorkspaceProps) {
   const { overview, tree, audit } = loaded;
   const pid = overview.project.id;
   const { settings } = overview.noise;
   const hidden = useMemo(() => new Set(settings.hidden_categories), [settings]);
 
-  const [tab, setTab] = useState<Tab>('entries');
+  const [saved] = useState(() => loadSession(pid));
+  const [view, setView] = useState<View>(saved?.view ?? 'entries');
+  const [sidebar, setSidebar] = useState(saved?.sidebar ?? true);
+  const [inspector, setInspector] = useState(saved?.inspector ?? true);
+  const [tabs, setTabs] = useState<OpenTab[]>([]);
+  const [searching, setSearching] = useState<SearchRequest>({ version: 0 });
+  const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const reveal = (id: View) => {
+    setView(id);
+    setSidebar(true);
+  };
   const [spot, setSpot] = useState<{ view: FileView; place: Place } | null>(null);
   const [cursor, setCursor] = useState(1);
   const [slice, setSlice] = useState<SliceState | null>(null);
@@ -253,14 +492,19 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
   const [leftWidth, setLeftWidth] = useWidth('codelens.left', 300);
   const [rightWidth, setRightWidth] = useWidth('codelens.right', 320);
   const [toolWidth, setToolWidth] = useWidth('codelens.tools', 480);
-  const [panel, setPanel] = useState<Panel>('context');
+  const [panel, choosePanel] = useState<Panel>(saved && saved.panel in panels ? (saved.panel as Panel) : 'context');
+  const setPanel = (id: Panel) => {
+    choosePanel(id);
+    setInspector(true);
+    if (id === 'assembly') setOpenedAssembly(true);
+  };
   const [peripherals, setPeripherals] = useState<string[]>([]);
   const [register, setRegister] = useState({ token: '', version: 0 });
   const [selection, setSelection] = useState<SourceSelection | null>(null);
   const [highlights, setHighlights] = useState<number[]>([]);
   const [anchors, setAnchors] = useState<Anchor[]>([]);
   const [jump, setJump] = useState<Anchor | null>(null);
-  const [openedAssembly, setOpenedAssembly] = useState(false);
+  const [openedAssembly, setOpenedAssembly] = useState(panel === 'assembly');
   const fileAnchors = useMemo(() => anchors.filter((a) => a.file === spot?.view.path), [anchors, spot?.view.path]);
   const inContext = panel === 'context';
   const inspect = (text: string, column: number) => {
@@ -311,6 +555,13 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
         if (ticket !== sequence.current) return false;
         setSpot({ view, place });
         setCursor(place.line);
+        setTabs((open) => {
+          if (open.some((tab) => tab.path === place.file)) return open;
+          const next = { path: place.file, pinned: false };
+          return open.some((tab) => !tab.pinned)
+            ? open.map((tab) => (tab.pinned ? tab : next))
+            : [...open, next];
+        });
         return true;
       } catch (reason) {
         onError(reason);
@@ -323,7 +574,10 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
     async (place: Place) => {
       if (!(await show(place))) return;
       const { places, index } = history.current;
-      history.current = { places: [...places.slice(0, index + 1), place].slice(-100), index: Math.min(index + 1, 99) };
+      const here = places[index];
+      // Opening the same place twice should not take two steps back.
+      const kept = places.slice(0, here?.file === place.file && here.line === place.line ? index : index + 1);
+      history.current = { places: [...kept, place].slice(-100), index: Math.min(kept.length, 99) };
     },
     [show],
   );
@@ -336,6 +590,46 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
     },
     [show],
   );
+
+  /** Where each file was left, so that returning to its tab continues there. */
+  const lastPlaces = useRef(new Map<string, Place>());
+  useEffect(() => {
+    if (spot) lastPlaces.current.set(spot.view.path, { ...spot.place, line: cursor, restore: true });
+  }, [spot, cursor]);
+  const revisit = useCallback(
+    (path: string) => go(lastPlaces.current.get(path) ?? { file: path, line: 1, restore: true }),
+    [go],
+  );
+  const pin = useCallback(
+    (path: string) => setTabs((open) => open.map((tab) => (tab.path === path ? { ...tab, pinned: true } : tab))),
+    [],
+  );
+  const closedTabs = useRef<string[]>([]);
+  const closeTabs = (paths: string[]) => {
+    const left = tabs.filter((tab) => !paths.includes(tab.path));
+    closedTabs.current = [...closedTabs.current.filter((path) => !paths.includes(path)), ...paths].slice(-20);
+    setTabs(left);
+    if (!spot || !paths.includes(spot.view.path)) return;
+    const at = tabs.findIndex((tab) => tab.path === spot.view.path);
+    const next =
+      tabs.slice(at + 1).find((tab) => left.includes(tab)) ?? tabs.slice(0, at).findLast((tab) => left.includes(tab));
+    if (next) void revisit(next.path);
+    else {
+      sequence.current += 1; // Drop a file that is still loading.
+      setSpot(null);
+    }
+  };
+  const reopenTab = async () => {
+    const path = closedTabs.current.pop();
+    if (!path) return;
+    setTabs((open) => (open.some((tab) => tab.path === path) ? open : [...open, { path, pinned: true }]));
+    await revisit(path);
+  };
+  const cycleTab = (offset: number) => {
+    const at = tabs.findIndex((tab) => tab.path === spot?.view.path);
+    const next = tabs[(at + offset + tabs.length) % tabs.length];
+    if (next) void revisit(next.path);
+  };
 
   const source = useMemo<CodeSource>(
     () => ({ hidden, file: loadFile, function: loadFunction, go: (place) => void go(place) }),
@@ -384,7 +678,7 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
       const data = await loadSlice(id, name, DEFAULT_DEPTH, []);
       if (!data) return;
       changeCollapsed((keys) => keys.clear());
-      setTab('entries');
+      reveal('entries');
       setShowTimeline(true);
       select(data.root);
     },
@@ -489,35 +783,17 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
     api.notes(pid).then(setNotes, onError);
   }, [pid, onError]);
 
-  useEffect(() => {
-    if (!hit) return;
+  const openHit = (hit: SearchHit) => {
     const place: Place = { file: hit.file, line: hit.line };
     if (!hit.function) {
       void go(place);
       return;
     }
     loadFunction(hit.function).then(
-      (view) => void go({ ...place, focus: { start: view.start, end: view.end } }),
+      (target) => void go({ ...place, focus: { start: target.start, end: target.end } }),
       onError,
     );
-  }, [hit, go, loadFunction, onError]);
-
-  useEffect(() => {
-    const keys = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      const inEditor = target.closest('.monaco-editor') && !target.closest('.find-widget, .callee');
-      if (target.closest('dialog') || (target.closest('input, textarea, select') && !inEditor)) return;
-      if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-        travel(event.key === 'ArrowLeft' ? -1 : 1);
-      } else if (!event.ctrlKey && !event.metaKey && !event.altKey && /^Bracket(Left|Right)$/.test(event.code)) {
-        move(event.code === 'BracketLeft' ? -1 : 1);
-      } else return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    window.addEventListener('keydown', keys, true);
-    return () => window.removeEventListener('keydown', keys, true);
-  }, [move, travel]);
+  };
 
   const definition = async (word: string, line: number) => {
     const callee = context?.callees.find((c) => c.name === word && c.file && c.lines.includes(line));
@@ -534,10 +810,97 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
       const found = await api.search(pid, word, new AbortController().signal);
       const exact = found.find((item) => item.name === word && item.kind !== 'file');
       if (exact) void go({ file: exact.file, line: exact.line });
+      else toast(`项目中没有找到 ${word} 的定义`);
     } catch (reason) {
       onError(reason);
     }
   };
+  const searchText = (query?: Omit<SearchRequest, 'version'>) => {
+    reveal('search');
+    setSearching((previous) => ({ ...query, version: previous.version + 1 }));
+  };
+  const occurrences = (word: string) => searchText({ q: word, word: true, case: true });
+  const writeNote = () => {
+    setPanel('context');
+    // The field only exists once the panel is shown.
+    setTimeout(() => document.getElementById('new-note')?.focus(), 50);
+  };
+  const copyLocation = () => {
+    if (!spot) return;
+    const range = selection && selection.end > selection.start ? `${selection.start}-${selection.end}` : cursor;
+    void copyText(`${spot.view.path}:${range}`, '已复制代码位置');
+  };
+  const showInExplorer = system?.can_reveal
+    ? (path: string) => void api.reveal(pid, path).catch(onError)
+    : undefined;
+
+  // ---- restoring and saving the reading position --------------------------------------------------
+
+  const [restored, setRestored] = useState(saved === null);
+  useEffect(() => {
+    if (!saved) return;
+    let current = true;
+    const known = new Set<string>();
+    const collect = (dir: TreeDir) => {
+      for (const file of dir.files) known.add(file.path);
+      dir.dirs.forEach(collect);
+    };
+    collect(tree);
+    const restore = async () => {
+      setTabs(saved.tabs.filter((tab) => known.has(tab.path)));
+      if (saved.slice) {
+        const { collapsed: folded, step: key, ...wanted } = saved.slice;
+        // The function may have been renamed or removed since; the slice is then simply not shown.
+        const data = await api.slice(pid, wanted.function, wanted.depth, wanted.expand).catch(() => null);
+        if (!current) return;
+        if (data) {
+          setSlice({ ...wanted, data });
+          changeCollapsed((keys) => folded.forEach((item) => keys.add(item)));
+          setStepKey(key);
+          setShowTimeline(saved.timeline);
+        }
+      }
+      if (saved.active && known.has(saved.active.file)) await go({ ...saved.active, restore: true });
+      if (current) setRestored(true);
+    };
+    void restore();
+    return () => {
+      current = false;
+    };
+    // Runs once for each opened project.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!restored) return;
+    const timer = setTimeout(
+      () =>
+        saveSession(pid, {
+          tabs,
+          active: spot && { file: spot.view.path, line: cursor, focus: spot.place.focus },
+          view,
+          sidebar,
+          inspector,
+          panel,
+          timeline: showTimeline,
+          slice: slice && {
+            function: slice.function,
+            name: slice.name,
+            depth: slice.depth,
+            expand: slice.expand,
+            collapsed: [...collapsed],
+            step: stepKey,
+          },
+        }),
+      300,
+    );
+    return () => clearTimeout(timer);
+  }, [restored, pid, tabs, spot, cursor, view, sidebar, inspector, panel, showTimeline, slice, collapsed, stepKey]);
+
+  const path = spot?.view.path;
+  useEffect(() => {
+    document.title = `${path ? `${baseName(path)} - ` : ''}${overview.project.name} - CodeLens Studio`;
+  }, [path, overview.project.name]);
 
   const [masks, setMasks] = useState<Place[]>([]);
   const mask = useCallback((refs: Place[]) => {
@@ -562,6 +925,65 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
     return context && context.id === active?.id ? callsFromFunction(context, hidden) : [];
   }, [sliceCalls, context, active, hidden]);
   const scope = (onStepNow ? step?.function : active?.id) ?? '';
+  const lineCount = useMemo(() => spot?.view.text.split('\n').length ?? 0, [spot?.view]);
+
+  useLayoutEffect(() => {
+    navigator.current = {
+      file: spot?.view ?? null,
+      recent: [...new Set([...history.current.places.map((place) => place.file).reverse(), ...tabs.map((t) => t.path)])]
+        .filter((file) => file !== path)
+        .slice(0, 12),
+      go: (place) => void (place.restore ? revisit(place.file) : go(place)),
+      openHit,
+      searchText: (q) => searchText({ q }),
+    };
+  });
+  useEffect(() => () => void (navigator.current = null), [navigator]);
+
+  const withEditor = (id: string) => () => {
+    editor.current?.focus();
+    editor.current?.trigger('menu', id, null);
+  };
+  const atCursor = (action: (word: string) => void) => () => {
+    const word = wordAtCursor(editor.current);
+    if (word) action(word);
+    else toast('请先把光标放在一个名称上');
+  };
+  const opened = spot !== null;
+  useCommands('workspace', [
+    { id: 'edit.copy', title: '复制选中代码', keys: [], enabled: selection !== null, run: () => selection && void copyText(selection.text, '已复制') },
+    { id: 'edit.location', title: '复制代码位置', enabled: opened, run: copyLocation },
+    { id: 'edit.find', title: '在当前文件中查找', keys: ['Ctrl+F'], enabled: opened, run: withEditor('actions.find') },
+    { id: 'view.overview', title: '项目概览', run: () => setSpot(null) },
+    ...(Object.keys(views) as View[]).map((id) => ({
+      id: `view.${id}`, title: views[id].title, keys: [views[id].key], checked: sidebar && view === id,
+      run: () => (id === 'search' ? searchText(selectedWord()) : reveal(id)),
+    })),
+    ...(Object.keys(panels) as Panel[]).map((id, index) => ({
+      id: `panel.${id}`, title: `${panels[id]}面板`, keys: [`Alt+${index + 1}`], checked: inspector && panel === id,
+      run: () => setPanel(id),
+    })),
+    { id: 'view.sidebar', title: '左侧栏', keys: ['Ctrl+B'], checked: sidebar, run: () => setSidebar(!sidebar) },
+    { id: 'view.inspector', title: '右侧栏', keys: ['Ctrl+Alt+B'], checked: inspector, run: () => setInspector(!inspector) },
+    { id: 'go.symbol', title: '转到当前文件的符号…', keys: ['Ctrl+Shift+O'], enabled: opened, run: () => onPalette('@') },
+    { id: 'go.line', title: '转到行…', keys: ['Ctrl+G'], enabled: opened, run: () => onPalette(':') },
+    { id: 'go.definition', title: '转到定义', keys: ['F12'], enabled: opened, run: atCursor((word) => void definition(word, cursor)) },
+    { id: 'go.occurrences', title: '查找所有出现位置', keys: ['Shift+F12'], enabled: opened, run: atCursor(occurrences) },
+    { id: 'edit.note', title: '为当前行写笔记', keys: ['Ctrl+M'], enabled: opened, run: writeNote },
+    { id: 'go.back', title: '后退', keys: ['Alt+ArrowLeft'], run: () => travel(-1) },
+    { id: 'go.forward', title: '前进', keys: ['Alt+ArrowRight'], run: () => travel(1) },
+    { id: 'go.previousStep', title: '上一步', keys: ['['], enabled: slice !== null && stepIndex > 0, run: () => move(-1) },
+    { id: 'go.nextStep', title: '下一步', keys: [']'], enabled: slice !== null && stepIndex < steps.length - 1, run: () => move(1) },
+    { id: 'tab.next', title: '下一个标签', keys: ['Ctrl+Tab', 'Alt+PageDown'], enabled: tabs.length > 1, run: () => cycleTab(1) },
+    { id: 'tab.previous', title: '上一个标签', keys: ['Ctrl+Shift+Tab', 'Alt+PageUp'], enabled: tabs.length > 1, run: () => cycleTab(-1) },
+    { id: 'tab.close', title: '关闭标签', keys: ['Ctrl+W', 'Alt+W'], enabled: opened, run: () => spot && closeTabs([spot.view.path]) },
+    { id: 'tab.reopen', title: '重新打开关闭的标签', keys: ['Ctrl+Shift+T'], run: () => void reopenTab() },
+    ...(showInExplorer ? [{ id: 'file.reveal', title: '在资源管理器中显示', run: () => showInExplorer(path ?? '') }] : []),
+  ]);
+  const selectedWord = () => {
+    const text = selection?.text.trim();
+    return text && !text.includes('\n') && text.length <= 200 ? { q: text } : undefined;
+  };
   const fileNotes = useMemo(() => notes.filter((note) => note.file === spot?.view.path), [notes, spot]);
   const pathParts = spot?.view.path.split('/') ?? [];
 
@@ -571,23 +993,38 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
   };
 
   return (
+    <>
     <main className="workspace">
-      <aside className="panel left" style={{ width: leftWidth }}>
-        <div className="tabs" role="tablist">
-          {(
-            [
-              ['entries', '执行主干', null],
-              ['files', '文件', null],
-              ['audit', '安全审计', audit.findings.length],
-            ] as const
-          ).map(([id, label, count]) => (
-            <button type="button" key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
-              {label}
-              {count !== null && count > 0 && <span className="count">{count}</span>}
+      <nav className="activity" aria-label="视图">
+        {(Object.keys(views) as View[]).map((id) => {
+          const shown = sidebar && view === id;
+          const count = id === 'audit' ? audit.findings.length : id === 'notes' ? notes.length : 0;
+          return (
+            <button
+              type="button"
+              key={id}
+              aria-pressed={shown}
+              title={`${views[id].title}（${views[id].key}）`}
+              onClick={() => {
+                if (shown) setSidebar(false);
+                else reveal(id);
+              }}
+            >
+              <Icon name={views[id].icon} size={18} />
+              {views[id].label}
+              {count > 0 && <span className="badge">{count > 99 ? '99+' : count}</span>}
             </button>
-          ))}
-        </div>
-        {tab === 'entries' &&
+          );
+        })}
+        <span className="grow" />
+        <button type="button" title="设置（Ctrl+,）" onClick={() => runCommand('app.settings')}>
+          <Icon name="settings" size={18} />
+          设置
+        </button>
+      </nav>
+      <aside className="panel left" style={{ width: leftWidth }} hidden={!sidebar} aria-label={views[view].title}>
+        <h2 className="panel-title">{views[view].title}</h2>
+        {view === 'entries' &&
           (slice && showTimeline ? (
             <Timeline
               title={slice.name}
@@ -609,18 +1046,27 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
               onOpen={(entry) => void openSlice(entry.id, entry.name)}
             />
           ))}
-        {tab === 'files' && (
+        {view === 'files' && (
           <FileTree
             tree={tree}
             overview={overview}
             hidden={hidden}
-            current={spot?.view.path ?? null}
-            onOpen={(file) => void go({ file, line: 1 })}
+            current={path ?? null}
+            onOpen={(file) => void revisit(file)}
+            onPin={(file) => void revisit(file).then(() => pin(file))}
+            onReveal={showInExplorer}
             onToggleNoise={toggleNoise}
             onEditRules={onEditRules}
           />
         )}
-        {tab === 'audit' && (
+        <SearchPanel
+          pid={pid}
+          request={searching}
+          visible={view === 'search'}
+          go={(place) => void go(place)}
+          onEditRules={onEditRules}
+        />
+        {view === 'audit' && (
           <AuditPanel
             audit={audit}
             selected={selectedFinding}
@@ -628,9 +1074,27 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
             go={(place) => void go(place)}
           />
         )}
+        {view === 'notes' && (
+          <NotesPanel
+            pid={pid}
+            notes={notes}
+            onOpen={(place) => {
+              setPanel('context');
+              void go(place);
+            }}
+          />
+        )}
       </aside>
-      <Splitter label="左侧栏宽度" width={leftWidth} direction={1} onChange={setLeftWidth} />
+      {sidebar && <Splitter label="左侧栏宽度" width={leftWidth} direction={1} onChange={setLeftWidth} />}
       <section className="center">
+        <EditorTabs
+          tabs={tabs}
+          active={path ?? null}
+          onOpen={(file) => void revisit(file)}
+          onPin={pin}
+          onClose={closeTabs}
+          onReveal={showInExplorer}
+        />
         {slice && step && spot && (
           <StepBar
             node={step}
@@ -679,8 +1143,11 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
                 </>
               )}
               <span className="grow" />
-              {spot.view.stale && <span className="stale">文件已改动，请重新分析</span>}
-              <span className="muted">第 {cursor} 行</span>
+              {spot.view.stale && (
+                <button type="button" className="stale" onClick={() => runCommand('file.rescan')}>
+                  文件已改动，重新分析
+                </button>
+              )}
             </nav>
             <CodeEditor
               view={editorView!}
@@ -697,22 +1164,24 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
               onInspect={(text, column) => { if (panel !== 'learning') inspect(text, column); }}
               onSelection={setSelection}
               onDefinition={(word, line) => void definition(word, line)}
+              onOccurrences={occurrences}
+              onNote={writeNote}
+              onCopyLocation={copyLocation}
+              onEditor={(instance) => (editor.current = instance)}
             />
           </>
         ) : (
-          <Summary overview={overview} onTab={setTab} />
+          <Summary overview={overview} onView={reveal} />
         )}
       </section>
-      <Splitter label="右侧栏宽度" width={inContext ? rightWidth : toolWidth} direction={-1}
-        onChange={inContext ? setRightWidth : setToolWidth} />
-      <div className={`right-wrap${inContext ? '' : ' tools'}`} style={{ width: inContext ? rightWidth : toolWidth }}>
+      {inspector && <Splitter label="右侧栏宽度" width={inContext ? rightWidth : toolWidth} direction={-1}
+        onChange={inContext ? setRightWidth : setToolWidth} />}
+      <div className={`right-wrap${inContext ? '' : ' tools'}`} style={{ width: inContext ? rightWidth : toolWidth }}
+        hidden={!inspector}>
         <div className="tabs lab-tabs" role="tablist" aria-label="分析工具">
           {(Object.keys(panels) as Panel[]).map((key) => (
             <button key={key} type="button" role="tab" aria-selected={panel === key} aria-controls={`lab-${key}`}
-              onClick={() => {
-                if (key === 'assembly') setOpenedAssembly(true);
-                setPanel(key);
-              }}>{panels[key]}</button>
+              onClick={() => setPanel(key)}>{panels[key]}</button>
           ))}
         </div>
         <div className="lab-body" id="lab-context" role="tabpanel" hidden={!inContext}>
@@ -726,7 +1195,7 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
               go={(place) => void go(place)}
               onSlice={(id, name) => void openSlice(id, name)}
               onFinding={(id) => {
-                setTab('audit');
+                reveal('audit');
                 setSelectedFinding(id);
               }}
             >
@@ -744,7 +1213,7 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
               <p>打开文件或选择左侧入口，查看调用关系、变量和笔记。</p>
               <button onClick={() => setPanel('learning')}>切片精读<span className="sub">跟踪数据流，重填关键行，核对手推结果</span></button>
               <button onClick={() => setPanel('registers')}>寄存器<span className="sub">导入 SVD，解析快照和位域差异</span></button>
-              <button onClick={() => { setOpenedAssembly(true); setPanel('assembly'); }}>汇编剖析<span className="sub">逐行对照指令，比较代码段大小</span></button>
+              <button onClick={() => setPanel('assembly')}>汇编剖析<span className="sub">逐行对照指令，比较代码段大小</span></button>
               <button onClick={() => setPanel('memory')}>内存剖析<span className="sub">分析 MAP / ELF，查看对齐和数值位模式</span></button>
               <button onClick={() => setPanel('manuals')}>手册联读<span className="sub">挂载 PDF，把高亮摘录关联到源码行</span></button>
             </section>
@@ -770,5 +1239,33 @@ function Workspace({ loaded, hit, onNoise, onEditRules, onError, provider, confi
         </div>
       </div>
     </main>
+    <StatusBar connection={connection}>
+      <button type="button" onClick={() => reveal('audit')} title="安全审计">
+        <span className="dot fault" /> 高 {audit.counts.high}
+        <span className="dot isr" /> 中 {audit.counts.medium}
+        <span className="dot" /> 低 {audit.counts.low}
+      </button>
+      {slice && step && (
+        <button type="button" onClick={() => select(step)} title={`回到切片 ${slice.name} 的当前步骤`}>
+          {slice.name}：第 {stepIndex + 1} / {steps.length} 步
+        </button>
+      )}
+      <span className="grow" />
+      {spot && (
+        <>
+          {active && <span className="mono clip status-function">{active.name}</span>}
+          <button type="button" onClick={() => runCommand('go.line')} title="转到行（Ctrl+G）">
+            第 {cursor} / {lineCount} 行
+          </button>
+          <span className="status-optional">{LANGUAGE[spot.view.language] ?? spot.view.language}</span>
+        </>
+      )}
+      {configure && (
+        <button type="button" className="status-optional" onClick={configure} title="AI 设置">
+          {provider?.ready ? `模型 ${provider.model}` : '未配置模型'}
+        </button>
+      )}
+    </StatusBar>
+    </>
   );
 }

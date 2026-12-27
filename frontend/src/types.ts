@@ -288,4 +288,50 @@ export interface Place {
   file: string;
   line: number;
   focus?: { start: number; end: number };
+  /** Return to where the file was last read instead of highlighting the line. */
+  restore?: boolean;
+}
+
+export interface TextSearch {
+  files: { path: string; lines: { line: number; /** Plain and matched text alternate. */ parts: string[] }[] }[];
+  count: number;
+  searched: number;
+  unreadable: number;
+  truncated: boolean;
+  hidden_files: number;
+}
+
+export interface TextQuery {
+  q: string;
+  regex: boolean;
+  case: boolean;
+  word: boolean;
+  include: string;
+}
+
+export interface SystemInfo {
+  version: string;
+  local: boolean;
+  home: string;
+  can_quit: boolean;
+  ends_with_window: boolean;
+  /** The page runs in the application's own window. */
+  native: boolean;
+  can_pick: boolean;
+  can_reveal: boolean;
+}
+
+export interface WindowLook {
+  dark: boolean;
+  back: string;
+  text: string;
+  zoom: number;
+}
+
+export interface StorageItem {
+  id: string;
+  label: string;
+  bytes: number;
+  files: number;
+  clearable: boolean;
 }

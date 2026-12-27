@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from .conftest import FIXTURES, wait
 
 
@@ -22,7 +24,9 @@ def test_markdown_contains_notes_anchors_audit_without_private_paths(client, fir
     )
     response = client.get(base + "/report")
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/markdown")
-    assert response.headers["content-disposition"].endswith('.md"')
+    assert response.headers["content-disposition"] == (
+        "attachment; filename*=UTF-8''firmware-" + quote("学习报告.md")
+    )
     for term in (
         "执行切片精读笔记",
         "切片精读 · 计数器",

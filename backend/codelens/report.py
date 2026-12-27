@@ -8,6 +8,7 @@ import re
 from fastapi import FastAPI, Response
 
 from .store import Store
+from .views import attachment
 from .workspace import Studio
 
 
@@ -77,7 +78,7 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
             "\n".join(rows).rstrip() + "\n",
             media_type="text/markdown",
             headers={
-                "Content-Disposition": f'attachment; filename="codelens-{pid}.md"',
+                **attachment(workspace.project, "学习报告.md"),
                 "X-Content-Type-Options": "nosniff",
             },
         )

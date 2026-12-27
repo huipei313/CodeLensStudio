@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Overview, TreeDir } from '../types';
 import { Icon } from './Icon';
+import { contextMenu, copyText } from './Overlays';
 
 interface Props {
   tree: TreeDir;
@@ -8,11 +9,13 @@ interface Props {
   hidden: ReadonlySet<string>;
   current: string | null;
   onOpen: (path: string) => void;
+  onPin: (path: string) => void;
+  onReveal?: (path: string) => void;
   onToggleNoise: (hide: boolean) => void;
   onEditRules: () => void;
 }
 
-export function FileTree({ tree, overview, hidden, current, onOpen, onToggleNoise, onEditRules }: Props) {
+export function FileTree({ tree, overview, hidden, current, onOpen, onPin, onReveal, onToggleNoise, onEditRules }: Props) {
   const [open, setOpen] = useState<ReadonlyMap<string, boolean>>(new Map());
   const { categories } = overview.noise;
   const hiddenFiles = Object.entries(overview.stats.noise_files)
@@ -78,6 +81,14 @@ export function FileTree({ tree, overview, hidden, current, onOpen, onToggleNois
             style={{ paddingLeft: 24 + depth * 14 }}
             title={file.rule ? `${categories[file.noise!]}，匹配规则 ${file.rule}` : file.path}
             onClick={() => onOpen(file.path)}
+            onDoubleClick={() => onPin(file.path)}
+            onContextMenu={(event) =>
+              contextMenu(event, [
+                { label: '打开', run: () => onOpen(file.path) },
+                { label: '复制相对路径', run: () => void copyText(file.path, '已复制路径') },
+                ...(onReveal ? [{ label: '在资源管理器中显示', run: () => onReveal(file.path) }] : []),
+              ])
+            }
           >
             <span className="clip grow">{file.name}</span>
             {file.functions > 0 && <span className="count">{file.functions}</span>}

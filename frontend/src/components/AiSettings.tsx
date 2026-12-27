@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { send } from '../api';
-import { Dialog } from './Dialog';
+import { confirmAction, toast } from './Overlays';
 
 export type Provider = {
   base_url: string;
@@ -16,10 +16,9 @@ export type Provider = {
 interface Props {
   current: Provider;
   onSave: (settings: Provider) => void;
-  onClose: () => void;
 }
 
-export function AiSettings({ current, onSave, onClose }: Props) {
+export function AiSettings({ current, onSave }: Props) {
   const [url, setUrl] = useState(current.base_url);
   const [model, setModel] = useState(current.model);
   const [format, setFormat] = useState(current.format);
@@ -32,14 +31,14 @@ export function AiSettings({ current, onSave, onClose }: Props) {
     setPending(true);
     try {
       onSave(await task);
-      onClose();
+      toast('AI 设置已保存');
     } catch (reason) {
       setError((reason as Error).message);
       setPending(false);
     }
   };
-  return <Dialog title="AI 设置" onClose={onClose}>
-    <form className="provider dialog-scroll" autoComplete="off" onSubmit={(event) => {
+  return (
+    <form className="provider" autoComplete="off" onSubmit={(event) => {
       event.preventDefault();
       const field = event.currentTarget.elements.namedItem('credential') as HTMLInputElement;
       const key = field.value.trim();
@@ -73,12 +72,18 @@ export function AiSettings({ current, onSave, onClose }: Props) {
       {error && <p role="alert" className="error-text">{error}</p>}
       <footer className="dialog-foot">
         <button type="button" className="text-button" disabled={pending} onClick={() => {
-          if (window.confirm('删除界面保存的设置和密钥，恢复使用环境变量与 .env？')) void apply(send('DELETE', '/api/ai/settings'));
+          void confirmAction({
+            title: '恢复环境配置',
+            message: '界面保存的设置和密钥会被删除，改用环境变量与 .env。',
+            action: '删除并恢复',
+            danger: true,
+          }).then((yes) => {
+            if (yes) void apply(send('DELETE', '/api/ai/settings'));
+          });
         }}>恢复环境配置</button>
         <span className="grow" />
-        <button type="button" className="button" onClick={onClose}>取消</button>
         <button className="button primary" disabled={pending} type="submit">保存设置</button>
       </footer>
     </form>
-  </Dialog>;
+  );
 }

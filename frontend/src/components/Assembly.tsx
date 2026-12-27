@@ -3,6 +3,7 @@ import { request, send } from '../api';
 import { baseName } from '../labels';
 import type { FileView, SourceSelection } from '../types';
 import '../assembly.css';
+import { confirmAction } from './Overlays';
 
 interface Props {
   pid: string;
@@ -105,7 +106,11 @@ export function Assembly({ pid, file, cursor, selection, onLine, onHighlight }: 
   }, [active, activeLine, linked, hasMatch, cursor]);
 
   const compile = async () => {
-    if (remote && !window.confirm(`将把「${label}」的 ${source.length} 个字符发送到公开的 Godbolt 服务。请确认代码可以公开。`)) return;
+    if (remote && !(await confirmAction({
+      title: '发送到公开服务',
+      message: `将把「${label}」的 ${source.length} 个字符发送到公开的 Godbolt 服务。请确认代码可以公开。`,
+      action: '发送并编译',
+    }))) return;
     setError('');
     setBusy(true);
     const settings = [remote ? remoteId || (language === 'c' ? 'cg132' : 'g132') : compiler, `-${optimization}`];

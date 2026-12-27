@@ -8,7 +8,7 @@
 .manual-upload input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .pdf-results, .pin-list { max-height: 100px; overflow: auto; min-width: 0; }
 .pdf-results { border: 1px solid var(--line); background: var(--bg); }
-.pdf-viewport { flex: 1; min-height: 110px; overflow: auto; padding: 10px; background: #0e1113; scrollbar-gutter: stable; }
+.pdf-viewport { flex: 1; min-height: 110px; overflow: auto; padding: 10px; background: var(--well); scrollbar-gutter: stable; }
 .pdf-sheet { position: relative; user-select: none; cursor: crosshair; touch-action: none; container-type: inline-size; }
 .pdf-sheet canvas { display: block; width: 100%; }
 .pdf-hit, .pdf-box, .pdf-pin { position: absolute; }

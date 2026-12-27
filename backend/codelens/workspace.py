@@ -123,6 +123,7 @@ class Studio:
         self.workspaces: dict[str, Workspace] = {}
         self.jobs: dict[str, Job] = {}
         self._import_lock = threading.Lock()
+        gitclone.remove_abandoned(store.repos)
 
     # ---- jobs ------------------------------------------------------------------------------------
 

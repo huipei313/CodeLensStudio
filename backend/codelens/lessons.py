@@ -131,9 +131,9 @@ def register(app: FastAPI, studio: Studio, store: Store) -> None:
     @app.get("/api/ai/settings")
     def settings(request: Request) -> dict:
         try:
-            return {**preferences.read().public(), "editable": request.state.can_edit_ai}
+            return {**preferences.read().public(), "editable": request.state.local}
         except CodeLensError as error:
-            return {**llm.Settings().public(), "editable": request.state.can_edit_ai, "error": error.message}
+            return {**llm.Settings().public(), "editable": request.state.local, "error": error.message}
 
     @app.put("/api/ai/settings")
     def save(body: llm.Settings) -> dict:

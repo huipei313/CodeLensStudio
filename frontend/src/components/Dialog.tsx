@@ -1,7 +1,15 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from './Icon';
 
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+interface Props {
+  title: string;
+  onClose: () => void;
+  narrow?: boolean;
+  wide?: boolean;
+  children: ReactNode;
+}
+
+export function Dialog({ title, onClose, narrow, wide, children }: Props) {
   const element = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = element.current;
@@ -10,7 +18,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   return (
     <dialog
       ref={element}
-      className="dialog"
+      className={`dialog${narrow ? ' narrow' : ''}${wide ? ' wide' : ''}`}
       aria-label={title}
       onClose={onClose}
       onMouseDown={(event) => event.target === element.current && element.current.close()}

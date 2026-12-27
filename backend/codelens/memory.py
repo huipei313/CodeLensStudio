@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import itertools
-import os
 import re
 import shutil
 import struct
@@ -16,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .errors import CodeLensError
 from .memory_tools import Layout, Number, convert, layout
+from .process import HIDDEN, clean_env
 from .store import Store
 from .workspace import Studio
 
@@ -210,11 +210,8 @@ def _tool_output(folder: Path, machine: int) -> dict[str, str]:
                 check=False,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                env={
-                    **{k: v for k, v in os.environ.items() if k not in ("CODELENS_AI_API_KEY", "CODELENS_ACCESS_TOKEN")},
-                    "LC_ALL": "C",
-                    "DEBUGINFOD_URLS": "",
-                },
+                env=clean_env(LC_ALL="C", DEBUGINFOD_URLS=""),
+                creationflags=HIDDEN,
             )
             if not run.returncode:
                 output[tool] = run.stdout.decode("utf-8", errors="replace")

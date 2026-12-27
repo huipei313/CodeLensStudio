@@ -10,8 +10,13 @@ import type {
   Project,
   SearchHit,
   Slice,
+  StorageItem,
+  SystemInfo,
+  TextQuery,
+  TextSearch,
   TreeDir,
   VariableView,
+  WindowLook,
 } from './types';
 
 export class ApiError extends Error {
@@ -29,6 +34,7 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
     response = await fetch(url, init);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    window.dispatchEvent(new Event('service-lost'));
     throw new ApiError('连接不到本地服务，请确认 CodeLens Studio 仍在运行。', 0);
   }
   if (response.status === 401 && url !== '/api/session') window.dispatchEvent(new Event('session-expired'));
@@ -48,7 +54,7 @@ export function send<T>(method: string, url: string, body?: unknown): Promise<T>
   });
 }
 
-function query(parameters: Record<string, string | number | string[]>): string {
+function query(parameters: Record<string, string | number | boolean | string[]>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(parameters)) {
     for (const item of Array.isArray(value) ? value : [value]) search.append(key, String(item));
@@ -76,6 +82,8 @@ export const api = {
   audit: (pid: string) => request<Audit>(`${base(pid)}/audit`),
   search: (pid: string, q: string, signal: AbortSignal) =>
     request<SearchHit[]>(`${base(pid)}/search${query({ q })}`, { signal }),
+  text: (pid: string, options: TextQuery, signal: AbortSignal) =>
+    request<TextSearch>(`${base(pid)}/text${query({ ...options })}`, { signal }),
   saveNoise: (pid: string, settings: NoiseSettings) => send<Overview>('PUT', `${base(pid)}/noise`, settings),
   notes: (pid: string) => request<Note[]>(`${base(pid)}/notes`),
   addNote: (pid: string, note: Pick<Note, 'file' | 'function' | 'line' | 'text'>) =>
@@ -86,4 +94,13 @@ export const api = {
     send<{ imported: number; unchanged: number; total: number }>('POST', `${base(pid)}/notes/import`, document),
   exportNotesUrl: (pid: string) => `${base(pid)}/notes/export`,
   reportUrl: (pid: string) => `${base(pid)}/report`,
+  system: () => request<SystemInfo>('/api/system'),
+  storage: () => request<StorageItem[]>('/api/system/storage'),
+  clearAssembly: () => send<{ removed: number }>('DELETE', '/api/system/storage/assembly'),
+  pickDirectory: () => send<{ path: string | null }>('POST', '/api/system/pick-directory'),
+  launch: () => send<{ path: string | null }>('POST', '/api/system/launch'),
+  windowLook: (look: WindowLook) => send<void>('PUT', '/api/system/window', look),
+  revealHome: () => send<void>('POST', '/api/system/reveal'),
+  reveal: (pid: string, path = '') => send<void>('POST', `${base(pid)}/reveal`, { path }),
+  quit: () => send<void>('POST', '/api/system/quit'),
 };

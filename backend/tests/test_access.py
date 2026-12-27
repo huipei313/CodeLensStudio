@@ -161,6 +161,7 @@ def test_launcher_waits_for_server_without_passing_token_on_command_line(
         args.extend(["--host", "0.0.0.0", "--no-browser"])
         monkeypatch.setenv("CODELENS_ACCESS_TOKEN", token)
     else:
+        args.append("--browser")
         monkeypatch.delenv("CODELENS_ACCESS_TOKEN", raising=False)
     monkeypatch.setattr(sys, "argv", args)
     monkeypatch.setattr(launcher, "_port_in_use", lambda port: False)
@@ -178,6 +179,7 @@ def test_launcher_waits_for_server_without_passing_token_on_command_line(
     def mock_run(server):
         with TestClient(server.config.app, base_url="http://localhost") as client:
             assert client.get("/api/session").json()["required"] is lan_mode
+            assert server.config.app.state.ends_with_window is not lan_mode
             asyncio.run(server.startup())
 
     monkeypatch.setattr(uvicorn.Server, "startup", mock_startup)

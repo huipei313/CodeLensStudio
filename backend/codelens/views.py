@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
+from urllib.parse import quote
 
 from .errors import CodeLensError
 from .graph import ISR_KINDS, KIND_LABEL, Function, ProjectGraph, Variable
@@ -11,6 +13,12 @@ from .scanner import read_text
 from .workspace import Workspace
 
 THREAD_KINDS = {"main", "task", "timer"}
+
+
+def attachment(project: dict, suffix: str) -> dict[str, str]:
+    """Headers that make the browser save a response under the name of the project."""
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", project["name"]).strip(" .") or "project"
+    return {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(f'{name}-{suffix}', safe='')}"}
 
 
 def _function_ref(function: Function) -> dict:

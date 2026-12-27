@@ -11,6 +11,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import APP_HEADER, APP_NAME
+
 _LOCAL_HOSTS = ("127.0.0.1", "localhost")
 _COOKIE = "codelens_session"
 _LIFETIME = 8 * 60 * 60
@@ -73,12 +75,13 @@ def register(app: FastAPI, access_token: str | None) -> None:
             loopback = not required
         if not required and not loopback:
             return JSONResponse({"detail": "本机模式拒绝远程连接。"}, status_code=403)
-        request.state.can_edit_ai = loopback and host.partition(":")[0].lower() in _LOCAL_HOSTS
-        if not read and path.rstrip("/") == "/api/ai/settings" and not request.state.can_edit_ai:
+        request.state.local = loopback and host.partition(":")[0].lower() in _LOCAL_HOSTS
+        if not read and path.rstrip("/") == "/api/ai/settings" and not request.state.local:
             return JSONResponse({"detail": "请在服务所在电脑的本机地址修改 AI 设置。"}, status_code=403)
         response = await call_next(request)
         if not public_file:
             response.headers["Cache-Control"] = "no-store"
+        response.headers[APP_HEADER] = APP_NAME
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response

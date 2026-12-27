@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type InlineCall, openKey } from '../inline';
-import { editorLanguage, FONT_FAMILY, FONT_SIZE, LINE_HEIGHT, monaco, THEME } from '../monaco';
+import { editorLanguage, FONT_FAMILY, lineHeight, monaco } from '../monaco';
+import { getPrefs, type Prefs, usePrefs } from '../prefs';
 import type { Anchor, FileView, Finding, Note, Place, SourceSelection } from '../types';
 import { type CodeSource, InlineCallee } from './InlineCallee';
 import { ZonePortal } from './ZonePortal';
@@ -21,18 +22,41 @@ interface Props {
   onSelection: (selection: SourceSelection | null) => void;
   onCursor: (line: number) => void;
   onDefinition: (word: string, line: number) => void;
+  onOccurrences: (word: string) => void;
+  onNote: () => void;
+  onCopyLocation: () => void;
+  onEditor: (editor: monaco.editor.IStandaloneCodeEditor | null) => void;
+}
+
+const appearance = ({ fontSize, wordWrap, minimap }: Prefs) =>
+  ({
+    fontSize,
+    lineHeight: lineHeight(fontSize),
+    wordWrap: wordWrap ? 'on' : 'off',
+    minimap: { enabled: minimap, renderCharacters: false },
+  }) as const;
+
+/** The name under the cursor, or the selected text when it is a single name. */
+export function wordAtCursor(editor: monaco.editor.ICodeEditor | null): string {
+  const position = editor?.getPosition();
+  return (position && editor?.getModel()?.getWordAtPosition(position)?.word) || '';
 }
 
 export function CodeEditor({
   view, place, calls, scope, source, notes, findings, anchors, highlights,
-  onCursor, onDefinition, onAnchor, onInspect, onSelection,
+  onCursor, onDefinition, onAnchor, onInspect, onSelection, onOccurrences, onNote, onCopyLocation, onEditor,
 }: Props) {
+  const prefs = usePrefs();
   const container = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [shown, setShown] = useState<FileView | null>(null);
   const [openByScope, setOpenByScope] = useState<Record<string, string[]>>({});
   const decorations = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
-  const handlers = useRef({ onCursor, onDefinition, onAnchor, onInspect, onSelection, toggleLine: (_line: number) => {} });
+  const positions = useRef(new Map<string, monaco.editor.ICodeEditorViewState>());
+  const handlers = useRef({
+    onCursor, onDefinition, onAnchor, onInspect, onSelection, onOccurrences, onNote, onCopyLocation, onEditor,
+    toggleLine: (_line: number) => {},
+  });
 
   const open = openByScope[scope] ?? [];
   const byLine = useMemo(() => {
@@ -57,6 +81,10 @@ export function CodeEditor({
     onAnchor,
     onInspect,
     onSelection,
+    onOccurrences,
+    onNote,
+    onCopyLocation,
+    onEditor,
     toggleLine: (line) => {
       const here = byLine.get(line);
       if (here) toggle(here.map((call) => openKey(call, line)));
@@ -67,17 +95,14 @@ export function CodeEditor({
     if (!container.current) return;
     const created = monaco.editor.create(container.current, {
       model: null,
-      theme: THEME,
       readOnly: true,
       domReadOnly: true,
       automaticLayout: true,
       fontFamily: FONT_FAMILY,
-      fontSize: FONT_SIZE,
-      lineHeight: LINE_HEIGHT,
+      ...appearance(getPrefs()),
       glyphMargin: true,
       folding: true,
       lineDecorationsWidth: 12,
-      minimap: { enabled: false },
       scrollBeyondLastLine: true,
       renderLineHighlight: 'line',
       renderLineHighlightOnlyWhenFocus: false,
@@ -132,30 +157,60 @@ export function CodeEditor({
         if (word) handlers.current.onDefinition(word.word, line);
       }
     });
+    const { KeyCode, KeyMod } = monaco;
+    // The application handles these keys itself; they are declared so that the context menu shows them.
+    const actions: [string, string, number[], () => void][] = [
+      ['definition', '转到定义', [KeyCode.F12], () => {
+        const word = wordAtCursor(created);
+        if (word) handlers.current.onDefinition(word, created.getPosition()!.lineNumber);
+      }],
+      ['occurrences', '查找所有出现位置', [KeyMod.Shift | KeyCode.F12], () => {
+        const word = wordAtCursor(created);
+        if (word) handlers.current.onOccurrences(word);
+      }],
+      ['note', '为这一行写笔记', [KeyMod.CtrlCmd | KeyCode.KeyM], () => handlers.current.onNote()],
+      ['location', '复制代码位置', [], () => handlers.current.onCopyLocation()],
+    ];
+    actions.forEach(([id, label, keybindings, run], order) =>
+      created.addAction({ id: `codelens.${id}`, label, keybindings, run, contextMenuGroupId: 'navigation', contextMenuOrder: order }),
+    );
     setEditor(created);
+    handlers.current.onEditor(created);
     return () => {
+      handlers.current.onEditor(null);
       created.getModel()?.dispose();
       created.dispose();
     };
   }, []);
 
+  useEffect(() => editor?.updateOptions(appearance(prefs)), [editor, prefs]);
+
   useEffect(() => {
     if (!editor) return;
     const previous = editor.getModel();
+    const state = previous && editor.saveViewState();
+    if (state) positions.current.set(previous.uri.path, state);
     handlers.current.onSelection(null);
-    editor.setModel(monaco.editor.createModel(view.text, editorLanguage(view.language)));
     previous?.dispose();
+    const uri = monaco.Uri.from({ scheme: 'project', path: `/${view.path}` });
+    editor.setModel(monaco.editor.createModel(view.text, editorLanguage(view.language), uri));
     setShown(view);
   }, [editor, view]);
 
   useEffect(() => {
     if (!editor || shown !== view) return;
+    const kept = place.restore && positions.current.get(`/${view.path}`);
+    if (kept) {
+      editor.restoreViewState(kept);
+      handlers.current.onCursor(editor.getPosition()?.lineNumber ?? place.line);
+      return;
+    }
     const position = { lineNumber: place.line, column: 1 };
     editor.setPosition(position);
     const { focus } = place;
-    if (focus && place.line === focus.start) {
+    if (focus && place.line === focus.start && !place.restore) {
       // Put the start of the function near the top so that as much of its body as possible is visible.
-      editor.setScrollTop(Math.max(0, editor.getTopForLineNumber(focus.start) - LINE_HEIGHT * 2));
+      editor.setScrollTop(Math.max(0, editor.getTopForLineNumber(focus.start) - lineHeight(getPrefs().fontSize) * 2));
     } else {
       editor.revealLineInCenter(place.line);
     }
@@ -178,7 +233,7 @@ export function CodeEditor({
       add(focus.end + 1, last, { inlineClassName: 'dimmed' });
       add(focus.start, focus.end, { isWholeLine: true, linesDecorationsClassName: 'focus-bar' });
     }
-    if (place.line !== focus?.start) add(place.line, place.line, { isWholeLine: true, className: 'target-line' });
+    if (place.line !== focus?.start && !place.restore) add(place.line, place.line, { isWholeLine: true, className: 'target-line' });
     for (const [line, here] of byLine) {
       const expanded = here.every((call) => open.includes(openKey(call, line)));
       const names = here.map((call) => call.name).join('、');

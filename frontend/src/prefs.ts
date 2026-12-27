@@ -1,0 +1,116 @@
+import { useSyncExternalStore } from 'react';
+import type { Place } from './types';
+
+export interface Prefs {
+  theme: 'dark' | 'light' | 'system';
+  fontSize: number;
+  wordWrap: boolean;
+  minimap: boolean;
+  /** Scale of the whole interface in the application window. */
+  zoom: number;
+  /** Open the last project again when the application starts. */
+  restore: boolean;
+}
+
+const KEY = 'codelens.prefs';
+const DEFAULTS: Prefs = { theme: 'dark', fontSize: 13, wordWrap: false, minimap: false, zoom: 1, restore: true };
+export const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20];
+export const ZOOMS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75];
+
+function read<T>(key: string): Partial<T> | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return value && typeof value === 'object' ? (value as Partial<T>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clean(raw: Partial<Prefs> | null): Prefs {
+  const merged = { ...DEFAULTS, ...raw };
+  return {
+    theme: ['dark', 'light', 'system'].includes(merged.theme) ? merged.theme : DEFAULTS.theme,
+    fontSize: FONT_SIZES.includes(merged.fontSize) ? merged.fontSize : DEFAULTS.fontSize,
+    wordWrap: merged.wordWrap === true,
+    minimap: merged.minimap === true,
+    zoom: ZOOMS.includes(merged.zoom) ? merged.zoom : DEFAULTS.zoom,
+    restore: merged.restore !== false,
+  };
+}
+
+let current = clean(read<Prefs>(KEY));
+const listeners = new Set<() => void>();
+
+export const getPrefs = () => current;
+
+export function setPrefs(patch: Partial<Prefs>) {
+  current = clean({ ...current, ...patch });
+  localStorage.setItem(KEY, JSON.stringify(current));
+  for (const listener of listeners) listener();
+}
+
+export function onPrefs(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+export const usePrefs = () => useSyncExternalStore(onPrefs, getPrefs);
+
+// ---- reading position of each project ---------------------------------------------------------------
+
+export const VIEWS = ['entries', 'files', 'search', 'audit', 'notes'] as const;
+export type View = (typeof VIEWS)[number];
+
+export interface OpenTab {
+  path: string;
+  /** Files visited in passing share one tab until it is pinned. */
+  pinned: boolean;
+}
+
+export interface SavedSession {
+  saved: number;
+  tabs: OpenTab[];
+  active: Place | null;
+  view: View;
+  sidebar: boolean;
+  inspector: boolean;
+  panel: string;
+  timeline: boolean;
+  slice: { function: string; name: string; depth: number; expand: string[]; collapsed: string[]; step: string } | null;
+}
+
+const SESSION = 'codelens.session.';
+const MAX_SESSIONS = 30;
+
+export function loadSession(pid: string): SavedSession | null {
+  const value = read<SavedSession>(SESSION + pid);
+  if (!value || !Array.isArray(value.tabs)) return null;
+  return {
+    saved: 0,
+    active: null,
+    sidebar: true,
+    inspector: true,
+    panel: 'context',
+    timeline: false,
+    slice: null,
+    ...value,
+    tabs: value.tabs.filter((tab) => typeof tab?.path === 'string'),
+    view: VIEWS.includes(value.view as View) ? (value.view as View) : 'entries',
+  };
+}
+
+export function saveSession(pid: string, session: Omit<SavedSession, 'saved'>) {
+  try {
+    localStorage.setItem(SESSION + pid, JSON.stringify({ ...session, saved: Date.now() }));
+  } catch {
+    return; // A full store only costs the reading position.
+  }
+  const keys = Object.keys(localStorage).filter((key) => key.startsWith(SESSION));
+  if (keys.length <= MAX_SESSIONS) return;
+  const age = (key: string) => read<SavedSession>(key)?.saved ?? 0;
+  for (const key of keys.sort((a, b) => age(a) - age(b)).slice(0, keys.length - MAX_SESSIONS)) {
+    localStorage.removeItem(key);
+  }
+}
+
+export const forgetSession = (pid: string) => localStorage.removeItem(SESSION + pid);

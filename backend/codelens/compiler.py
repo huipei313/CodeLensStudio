@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field
 
 from .errors import CodeLensError
+from .process import HIDDEN
 from .store import Store
 from .workspace import Studio
 
@@ -149,14 +150,17 @@ def _run(command: list[str | Path], directory: Path) -> str:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=os.name != "nt",
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=HIDDEN,
         )
         try:
             stdout, stderr = process.communicate(timeout=15)
         except subprocess.TimeoutExpired as exc:
             if os.name == "nt":
                 subprocess.run(
-                    ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False
+                    ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+                    capture_output=True,
+                    check=False,
+                    creationflags=HIDDEN,
                 )
             else:
                 os.killpg(process.pid, signal.SIGKILL)

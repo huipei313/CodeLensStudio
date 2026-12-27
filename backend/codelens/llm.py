@@ -14,8 +14,9 @@ from urllib.parse import unquote, urlsplit
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from .errors import CodeLensError
+from .paths import APP_ROOT
 
-APP_ENV = Path(__file__).resolve().parents[2] / ".env"
+APP_ENV = APP_ROOT / ".env"
 MAX_RESPONSE = 512 * 1024
 
 

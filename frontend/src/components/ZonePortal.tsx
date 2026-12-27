@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { LINE_HEIGHT, type monaco } from '../monaco';
+import type { monaco } from '../monaco';
 
 interface Props {
   editor: monaco.editor.IStandaloneCodeEditor;
@@ -20,7 +20,7 @@ export function ZonePortal({ editor, line, children }: Props) {
   useLayoutEffect(() => {
     const zone: monaco.editor.IViewZone = {
       afterLineNumber: line,
-      heightInPx: LINE_HEIGHT * 3,
+      heightInPx: 60,
       domNode: host,
       suppressMouseDown: false,
     };

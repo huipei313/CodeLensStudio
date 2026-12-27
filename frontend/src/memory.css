@@ -1,5 +1,5 @@
 .mem-panel {
-  --mem-series: #338ced;
+  --mem-series: var(--series);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -34,7 +34,7 @@
 .mem-panel .mem-rank td:last-child { width: 1%; }
 .mem-panel td small { display: block; }
 .mem-bar { position: relative; display: flex; align-items: center; height: 24px; }
-.mem-track { display: block; width: 100%; height: 6px; background: #233344; }
+.mem-track { display: block; width: 100%; height: 6px; background: var(--track); }
 .mem-track > span { display: block; height: 100%; background: var(--mem-series); border-radius: 0 4px 4px 0; }
 .mem-bar [role='tooltip'] {
   display: none;

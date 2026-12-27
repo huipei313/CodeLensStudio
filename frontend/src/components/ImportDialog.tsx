@@ -6,14 +6,15 @@ import { Icon } from './Icon';
 
 interface Props {
   mode: 'local' | 'github';
+  canPick: boolean;
   onClose: () => void;
   onStarted: (job: Job) => void;
 }
 
-export function ImportDialog({ mode, onClose, onStarted }: Props) {
+export function ImportDialog({ mode, canPick, onClose, onStarted }: Props) {
   return (
     <Dialog title={mode === 'local' ? '打开本地目录' : '导入 GitHub 仓库'} onClose={onClose}>
-      {mode === 'local' ? <LocalForm onStarted={onStarted} /> : <GithubForm onStarted={onStarted} />}
+      {mode === 'local' ? <LocalForm canPick={canPick} onStarted={onStarted} /> : <GithubForm onStarted={onStarted} />}
     </Dialog>
   );
 }
@@ -34,7 +35,8 @@ function useSubmit(onStarted: (job: Job) => void) {
   return { error, busy, submit };
 }
 
-function LocalForm({ onStarted }: { onStarted: (job: Job) => void }) {
+function LocalForm({ canPick, onStarted }: { canPick: boolean; onStarted: (job: Job) => void }) {
+  const [picking, setPicking] = useState(false);
   const [path, setPath] = useState('');
   const [listing, setListing] = useState<Listing | null>(null);
   const [listError, setListError] = useState('');
@@ -53,6 +55,17 @@ function LocalForm({ onStarted }: { onStarted: (job: Job) => void }) {
   useEffect(() => {
     void browse('');
   }, []);
+  const pick = async () => {
+    setPicking(true);
+    try {
+      const { path: chosen } = await api.pickDirectory();
+      if (chosen) await browse(chosen);
+    } catch (reason) {
+      setListError((reason as Error).message);
+    } finally {
+      setPicking(false);
+    }
+  };
 
   return (
     <form
@@ -61,16 +74,23 @@ function LocalForm({ onStarted }: { onStarted: (job: Job) => void }) {
         void submit(() => api.importLocal(path));
       }}
     >
-      <label className="field">
-        <span>目录路径</span>
-        <input
-          value={path}
-          autoFocus
-          spellCheck={false}
-          placeholder="例如 D:\projects\firmware"
-          onChange={(event) => setPath(event.target.value)}
-        />
-      </label>
+      <div className="path-row">
+        <label className="field grow">
+          <span>目录路径</span>
+          <input
+            value={path}
+            autoFocus
+            spellCheck={false}
+            placeholder="例如 D:\projects\firmware"
+            onChange={(event) => setPath(event.target.value)}
+          />
+        </label>
+        {canPick && (
+          <button type="button" className="button" disabled={picking} onClick={() => void pick()}>
+            {picking ? '请在系统窗口中选择' : '系统窗口…'}
+          </button>
+        )}
+      </div>
       <div className="browser">
         {listing?.parent != null && (
           <button type="button" className="row" onClick={() => void browse(listing.parent!)}>
@@ -89,7 +109,7 @@ function LocalForm({ onStarted }: { onStarted: (job: Job) => void }) {
       {(error || listError) && <p className="error-text">{error || listError}</p>}
       <footer className="dialog-foot">
         <span className="muted grow">只读扫描，不会改动目录中的任何文件。</span>
-        <button type="submit" className="button primary" disabled={busy || !path.trim()}>
+        <button type="submit" className="button primary" disabled={busy || picking || !path.trim()}>
           打开这个目录
         </button>
       </footer>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import CodeLensError
+from .process import HIDDEN, clean_env
 
 CLONE_TIMEOUT = 300
 ATTEMPTS = 3
@@ -69,28 +71,37 @@ def remove_tree(path: Path, inside: Path) -> None:
         shutil.rmtree(path, onexc=make_writable)
 
 
+def remove_abandoned(cache: Path) -> None:
+    """Closing the application during a clone leaves an incomplete copy. A clone never takes a day."""
+    for path in cache.glob(".tmp-*"):
+        with contextlib.suppress(OSError):
+            if time.time() - path.stat().st_mtime > 86400:
+                remove_tree(path, cache)
+
+
 def _run(arguments: list[str], timeout: float) -> tuple[int, str]:
-    environment = {
-        **{k: v for k, v in os.environ.items() if k not in ("CODELENS_AI_API_KEY", "CODELENS_ACCESS_TOKEN")},
-        "GIT_TERMINAL_PROMPT": "0",
-        "GCM_INTERACTIVE": "never",
-        "GIT_LFS_SKIP_SMUDGE": "1",
-        "LC_ALL": "C",
-    }
+    environment = clean_env(
+        GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", GIT_LFS_SKIP_SMUDGE="1", LC_ALL="C"
+    )
     process = subprocess.Popen(
         ["git", *arguments],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         env=environment,
-        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        creationflags=HIDDEN,
     )
     try:
         output, _ = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         # git starts a separate transfer process, which would keep the target directory locked.
         if sys.platform == "win32":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                capture_output=True,
+                check=False,
+                creationflags=HIDDEN,
+            )
         process.kill()
         process.communicate()
         raise
