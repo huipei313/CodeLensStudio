@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { guardText } from '../labels';
 import type { SliceNode } from '../types';
 import { Icon } from './Icon';
@@ -15,7 +16,7 @@ interface Props {
   onCallSite: (caller: SliceNode, line: number) => void;
 }
 
-export function StepBar({ node, chain, index, total, repeatOf, onStepNow, onMove, onSelect, onCallSite }: Props) {
+export const StepBar = memo(function StepBar({ node, chain, index, total, repeatOf, onStepNow, onMove, onSelect, onCallSite }: Props) {
   const caller = chain.at(-2);
   return (
     <div className="stepbar">
@@ -95,4 +96,4 @@ export function StepBar({ node, chain, index, total, repeatOf, onStepNow, onMove
       )}
     </div>
   );
-}
+});

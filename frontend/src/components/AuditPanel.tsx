@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { baseName, RULE_LABEL, SEVERITY_LABEL } from '../labels';
 import type { Audit, Finding, FindingAccess, Place } from '../types';
 
@@ -11,7 +11,7 @@ interface Props {
   go: (place: Place) => void;
 }
 
-export function AuditPanel({ audit, selected, onSelect, go }: Props) {
+export const AuditPanel = memo(function AuditPanel({ audit, selected, onSelect, go }: Props) {
   const [scope, setScope] = useState<ScopeFilter>('all');
   const [rule, setRule] = useState('');
 
@@ -81,7 +81,7 @@ export function AuditPanel({ audit, selected, onSelect, go }: Props) {
       </div>
     </>
   );
-}
+});
 
 function FindingCard(props: { finding: Finding; open: boolean; onToggle: () => void; go: (place: Place) => void }) {
   const { finding, open, onToggle, go } = props;

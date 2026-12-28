@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 
 import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
 _LANGUAGE = Language(tree_sitter_python.language())
+_PARSER_LOCAL = threading.local()
+
+
+def _parser() -> Parser:
+    parser: Parser | None = getattr(_PARSER_LOCAL, "parser", None)
+    if parser is None:
+        parser = Parser(_LANGUAGE)
+        _PARSER_LOCAL.parser = parser
+    return parser
 _FUNCTION_NODES = {"function_definition", "class_definition", "lambda"}
 
 
@@ -33,7 +43,7 @@ class _Body:
 class PythonExtractor:
     def __init__(self, text: str):
         self.source = text.encode("utf-8", "replace")
-        self.tree = Parser(_LANGUAGE).parse(self.source)
+        self.tree = _parser().parse(self.source)
         self.functions: list[dict] = []
         self.types: list[dict] = []
         self.globals: list[dict] = []

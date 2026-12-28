@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import type { Overview, TreeDir } from '../types';
 import { Icon } from './Icon';
 import { contextMenu, copyText } from './Overlays';
@@ -15,7 +15,7 @@ interface Props {
   onEditRules: () => void;
 }
 
-export function FileTree({ tree, overview, hidden, current, onOpen, onPin, onReveal, onToggleNoise, onEditRules }: Props) {
+export const FileTree = memo(function FileTree({ tree, overview, hidden, current, onOpen, onPin, onReveal, onToggleNoise, onEditRules }: Props) {
   const [open, setOpen] = useState<ReadonlyMap<string, boolean>>(new Map());
   const { categories } = overview.noise;
   const hiddenFiles = Object.entries(overview.stats.noise_files)
@@ -112,4 +112,4 @@ export function FileTree({ tree, overview, hidden, current, onOpen, onPin, onRev
       <div className="scroll">{renderDir(tree, 0)}</div>
     </>
   );
-}
+});

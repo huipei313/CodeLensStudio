@@ -11,6 +11,7 @@ from typing import Annotated
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -81,6 +82,7 @@ def create_app(
 
     app = FastAPI(title="CodeLens Studio", version=__version__, lifespan=lifespan)
     app.state.studio = studio
+    app.add_middleware(GZipMiddleware, minimum_size=2048)
 
     access.register(app, access_token, control_token=control_token)
 

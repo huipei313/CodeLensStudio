@@ -115,7 +115,24 @@ export function CodeEditor({
       ariaLabel: '源代码（只读）',
     });
     decorations.current = created.createDecorationsCollection();
-    created.onDidChangeCursorPosition((event) => handlers.current.onCursor(event.position.lineNumber));
+    let lastLine = -1;
+    let rafId = 0;
+    let pendingLine = 1;
+    created.onDidChangeCursorPosition((event) => {
+      const line = event.position.lineNumber;
+      if (line === lastLine) return;
+      lastLine = line;
+      pendingLine = line;
+      if (!rafId) {
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          handlers.current.onCursor(pendingLine);
+        });
+      }
+    });
+    created.onDidDispose(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+    });
     created.onDidChangeCursorSelection(({ selection, source }) => {
       const model = created.getModel();
       if (!model) return;
