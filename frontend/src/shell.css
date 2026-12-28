@@ -135,7 +135,7 @@
 .search-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; min-height: 18px; font-size: 12px; color: var(--soft); }
 .search-file { position: sticky; top: 0; gap: 6px; background: var(--panel); }
 .search-name { flex: none; max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.search-line { min-height: 23px; padding-block: 1px; gap: 9px; }
+.search-line { min-height: 23px; padding-block: 1px; gap: 9px; content-visibility: auto; contain-intrinsic-size: auto 23px; }
 .search-line .count { flex: none; min-width: 34px; text-align: right; }
 .search-line code { overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 12px var(--mono); color: var(--soft); }
 mark { background: var(--isr-bg); color: var(--isr-text); border-radius: 2px; }

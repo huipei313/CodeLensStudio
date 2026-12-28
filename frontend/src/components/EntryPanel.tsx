@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { baseName, folderName, guardText, kindTone } from '../labels';
 import type { Entry, FeatureModule, ModuleFunction, Slice, SliceNode } from '../types';
 import { Icon } from './Icon';
@@ -12,7 +12,7 @@ interface ListProps {
   onOpen: (target: { id: string; name: string }) => void;
 }
 
-export function EntryList({ entries, modules, tab, onTab, hidden, onOpen }: ListProps) {
+export const EntryList = memo(function EntryList({ entries, modules, tab, onTab, hidden, onOpen }: ListProps) {
   const visible = entries.filter((entry) => !(entry.noise && hidden.has(entry.noise)));
   const groups = new Map<string, Entry[]>();
   for (const entry of visible) groups.set(entry.kind_label, [...(groups.get(entry.kind_label) ?? []), entry]);
@@ -65,7 +65,7 @@ export function EntryList({ entries, modules, tab, onTab, hidden, onOpen }: List
       )}
     </>
   );
-}
+});
 
 function ModuleList({ modules, onOpen }: { modules: FeatureModule[]; onOpen: (fn: ModuleFunction) => void }) {
   const [query, setQuery] = useState('');
@@ -171,7 +171,7 @@ interface TimelineProps {
   onCollapseAll: (collapse: boolean) => void;
 }
 
-export function Timeline(props: TimelineProps) {
+export const Timeline = memo(function Timeline(props: TimelineProps) {
   const { title, slice, depth, current, collapsed, steps, onBack, onDepth, onStep, onToggle, onCollapseAll } = props;
   const list = useRef<HTMLDivElement>(null);
 
@@ -247,7 +247,7 @@ export function Timeline(props: TimelineProps) {
       </div>
     </>
   );
-}
+});
 
 interface RowProps {
   node: SliceNode;

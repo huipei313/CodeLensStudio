@@ -272,9 +272,9 @@ button.row.active { background: var(--selected); }
 
 /* ---- layout ---- */
 .workspace { flex: 1; min-height: 0; display: flex; }
-.panel { display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+.panel { display: flex; flex-direction: column; min-height: 0; background: var(--panel); contain: layout style; }
 .panel.left { flex: none; max-width: 36vw; }
-.right-wrap { flex: none; max-width: 36vw; min-height: 0; display: flex; flex-direction: column; background: var(--panel); }
+.right-wrap { flex: none; max-width: 36vw; min-height: 0; display: flex; flex-direction: column; background: var(--panel); contain: layout style; }
 .right-wrap.tools { max-width: 43vw; }
 .lab-tabs { flex: none; overflow-x: auto; background: var(--chrome); scrollbar-width: none; }
 .lab-tabs button { padding-inline: 5px; font-size: 12px; }
@@ -294,7 +294,7 @@ button.row.active { background: var(--selected); }
 .manual-link:hover { background: var(--selected); }
 .asm-mark { background: var(--mark); }
 .panel.right { flex: 1; min-width: 0; }
-.center { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.center { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); contain: layout style; }
 .splitter { flex: none; width: 5px; margin: 0 -2px; z-index: 5; cursor: col-resize; background: linear-gradient(90deg, #0000 2px, var(--line) 2px 3px, #0000 3px); }
 .splitter:hover, .splitter:focus-visible { background: var(--focus); outline: none; }
 .tabs { display: flex; height: 32px; padding: 0; border-bottom: 1px solid var(--line); }
@@ -311,7 +311,7 @@ button.row.active { background: var(--selected); }
 .entry-tabs .segmented button { flex: 1; padding: 3px 6px; font-size: 12px; text-align: center; }
 .module-tools { display: grid; gap: 6px; padding: 6px 12px 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .module-tools input[type='search'] { width: 100%; height: 26px; font-size: 12px; }
-.module-group { border-bottom: 1px solid var(--line); }
+.module-group { border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 48px; }
 .module-head { min-height: 28px; padding: 2px 12px 2px 8px; font-size: 12px; font-weight: 600; color: var(--soft); background: var(--panel); }
 .module-head:hover { background: var(--hover); color: var(--text); }
 .module-dir { font-weight: 400; color: var(--faint); max-width: 45%; }
@@ -326,7 +326,7 @@ button.row.active { background: var(--selected); }
 .stepper button:hover:enabled { background: var(--lift); }
 .stepper output { min-width: 16px; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
 .timeline { padding: 4px 0 24px; }
-.step { display: flex; align-items: flex-start; padding-right: 8px; }
+.step { display: flex; align-items: flex-start; padding-right: 8px; content-visibility: auto; contain-intrinsic-size: auto 34px; }
 .step:hover { background: var(--hover); }
 .step.active { background: var(--selected); box-shadow: inset 2px 0 var(--thread); }
 .step.external { color: var(--faint); min-height: 24px; align-items: center; }
@@ -362,7 +362,7 @@ button.row.active { background: var(--selected); }
 .stale:hover { background: var(--lift); }
 
 /* ---- editor ---- */
-.editor { flex: 1; min-height: 0; }
+.editor { flex: 1; min-height: 0; contain: strict; }
 .dimmed { opacity: 0.4; }
 .target-line { background: var(--target); }
 .focus-bar { width: 2px !important; margin-left: 4px; background: var(--focus); }
@@ -397,7 +397,7 @@ button.callee-toggle:hover { color: var(--thread); }
 .audit-scope { width: 100%; }
 .audit-scope button { flex: 1; padding: 3px 4px; font-size: 11.5px; text-align: center; white-space: nowrap; }
 .audit-summary select { width: 100%; }
-.finding { border-bottom: 1px solid var(--line); }
+.finding { border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 46px; }
 .finding-head { display: flex; gap: 9px; width: 100%; padding: 8px 12px; }
 .finding-head:hover { background: var(--hover); }
 .finding.open .finding-head { background: var(--selected); }

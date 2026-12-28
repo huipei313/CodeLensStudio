@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { baseName, folderName } from '../labels';
 import type { OpenTab } from '../prefs';
 import { Icon } from './Icon';
@@ -14,7 +14,7 @@ interface Props {
   onReveal?: (path: string) => void;
 }
 
-export function EditorTabs({ tabs, active, onOverview, onOpen, onPin, onClose, onReveal }: Props) {
+export const EditorTabs = memo(function EditorTabs({ tabs, active, onOverview, onOpen, onPin, onClose, onReveal }: Props) {
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -76,4 +76,4 @@ export function EditorTabs({ tabs, active, onOverview, onOpen, onPin, onClose, o
       ))}
     </div>
   );
-}
+});

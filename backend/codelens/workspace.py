@@ -65,6 +65,8 @@ class Workspace:
     parsed: int
     graph: ProjectGraph = field(init=False)
     _audit: dict | None = field(default=None, init=False)
+    _tree: dict | None = field(default=None, init=False)
+    _modules: list[dict] | None = field(default=None, init=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, init=False)
 
     def __post_init__(self) -> None:
@@ -91,6 +93,8 @@ class Workspace:
             if rules_changed:
                 self.graph = ProjectGraph(self.facts, NoiseClassifier(settings))
                 self._audit = None
+                self._tree = None
+                self._modules = None
 
 
 @dataclass

@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 
 export type Connection = 'online' | 'lost' | 'stopped';
 
-export function StatusBar({ connection, children }: { connection: Connection; children?: ReactNode }) {
+export const StatusBar = memo(function StatusBar({ connection, children }: { connection: Connection; children?: ReactNode }) {
   return (
     <footer className="statusbar" aria-label="状态栏">
       <span className={`status-connection ${connection}`} role="status">
@@ -12,4 +12,4 @@ export function StatusBar({ connection, children }: { connection: Connection; ch
       {children}
     </footer>
   );
-}
+});

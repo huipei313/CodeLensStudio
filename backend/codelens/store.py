@@ -83,6 +83,10 @@ class Store:
         self._db.row_factory = sqlite3.Row
         with self._lock, self._db:
             self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=NORMAL")
+            self._db.execute("PRAGMA temp_store=MEMORY")
+            self._db.execute("PRAGMA cache_size=-32000")
+            self._db.execute("PRAGMA mmap_size=268435456")
             self._db.executescript(_SCHEMA)
             self._db.execute("DELETE FROM facts WHERE version != ?", (PARSER_VERSION,))
 

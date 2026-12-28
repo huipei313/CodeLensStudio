@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 
 import tree_sitter_java
 from tree_sitter import Language, Node, Parser
 
 _LANGUAGE = Language(tree_sitter_java.language())
+_PARSER_LOCAL = threading.local()
+
+
+def _parser() -> Parser:
+    parser: Parser | None = getattr(_PARSER_LOCAL, "parser", None)
+    if parser is None:
+        parser = Parser(_LANGUAGE)
+        _PARSER_LOCAL.parser = parser
+    return parser
 _TYPE_NODES = {
     "class_declaration": "class",
     "interface_declaration": "interface",
@@ -58,7 +68,7 @@ class _Body:
 class JavaExtractor:
     def __init__(self, text: str):
         self.source = text.encode("utf-8", "replace")
-        self.tree = Parser(_LANGUAGE).parse(self.source)
+        self.tree = _parser().parse(self.source)
         self.package = ""
         self.includes: list[dict] = []
         self.types: list[dict] = []

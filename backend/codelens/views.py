@@ -67,7 +67,7 @@ def overview(workspace: Workspace) -> dict:
         },
         "noise": noise_settings(workspace),
         "entries": entries(graph),
-        "modules": modules(graph),
+        "modules": _cached_modules(workspace),
         "audit": workspace.audit()["counts"],
     }
 
@@ -96,22 +96,128 @@ def entries(graph: ProjectGraph) -> list[dict]:
     ]
 
 
+def _cached_modules(workspace: Workspace) -> list[dict]:
+    with workspace._lock:
+        if workspace._modules is None:
+            workspace._modules = modules(workspace.graph)
+        return workspace._modules
+
+
+def _reach_counts(graph: ProjectGraph, interrupt: bool) -> dict[str, int]:
+    """Compute reachable non-noise user function counts for every node in O(V+E) via SCC + bitset DP."""
+    nodes = list(graph.functions)
+    idx = {fid: i for i, fid in enumerate(nodes)}
+    n = len(nodes)
+    user_bit = [1 << i if graph.functions[fid].noise is None else 0 for i, fid in enumerate(nodes)]
+    adj: list[list[int]] = [[] for _ in range(n)]
+    for i, fid in enumerate(nodes):
+        fn = graph.functions[fid]
+        seen_t: set[int] = set()
+        for edge in fn.edges:
+            if edge.call.get("dead") or not graph.follows(fn, edge, interrupt):
+                continue
+            for target in edge.targets:
+                ti = idx.get(target)
+                if ti is not None and ti != i and ti not in seen_t:
+                    seen_t.add(ti)
+                    adj[i].append(ti)
+
+    # Iterative Tarjan's SCC algorithm (post-order yields reverse topological order of SCCs).
+    disc = [-1] * n
+    low = [0] * n
+    on_stack = [False] * n
+    tarjan_stack: list[int] = []
+    comp = [-1] * n
+    sccs: list[list[int]] = []
+    timer = 0
+    for start in range(n):
+        if disc[start] != -1:
+            continue
+        call_stack: list[tuple[int, int]] = [(start, 0)]
+        disc[start] = low[start] = timer
+        timer += 1
+        tarjan_stack.append(start)
+        on_stack[start] = True
+        while call_stack:
+            u, ei = call_stack[-1]
+            if ei < len(adj[u]):
+                call_stack[-1] = (u, ei + 1)
+                v = adj[u][ei]
+                if disc[v] == -1:
+                    disc[v] = low[v] = timer
+                    timer += 1
+                    tarjan_stack.append(v)
+                    on_stack[v] = True
+                    call_stack.append((v, 0))
+                elif on_stack[v] and disc[v] < low[u]:
+                    low[u] = disc[v]
+            else:
+                call_stack.pop()
+                if low[u] == disc[u]:
+                    cid = len(sccs)
+                    members: list[int] = []
+                    while True:
+                        w = tarjan_stack.pop()
+                        on_stack[w] = False
+                        comp[w] = cid
+                        members.append(w)
+                        if w == u:
+                            break
+                    sccs.append(members)
+                if call_stack:
+                    p = call_stack[-1][0]
+                    low[p] = min(low[p], low[u])
+
+    # sccs is already in reverse topological order (callees before callers).
+    comp_mask = [0] * len(sccs)
+    for cid, members in enumerate(sccs):
+        mask = 0
+        for u in members:
+            mask |= user_bit[u]
+        for u in members:
+            for v in adj[u]:
+                cv = comp[v]
+                if cv != cid:
+                    mask |= comp_mask[cv]
+        comp_mask[cid] = mask
+
+    return {
+        fid: (comp_mask[comp[i]] & ~user_bit[i]).bit_count()
+        for i, fid in enumerate(nodes)
+    }
+
+
 def modules(graph: ProjectGraph) -> list[dict]:
     """Group non-entry user functions by source file so business logic is directly navigable."""
     entry_ids = {entry.function_id for entry in graph.entries}
+    sides_by_fn: dict[str, set[str]] = {}
+    for entry in graph.entries:
+        if entry.noise is not None:
+            continue
+        side = (
+            "isr"
+            if entry.kind in ISR_KINDS
+            else "thread"
+            if entry.kind in THREAD_KINDS
+            else "exception"
+            if entry.kind == "exception"
+            else ""
+        )
+        if not side:
+            continue
+        for fid in graph.reach(entry.function_id, entry.kind in ISR_KINDS):
+            sides_by_fn.setdefault(fid, set()).add(side)
+
+    reach_thread = _reach_counts(graph, False)
+    reach_isr = _reach_counts(graph, True)
+
     grouped: dict[str, list[dict]] = {}
     for function in graph.functions.values():
         if function.noise is not None or function.id in entry_ids:
             continue
         lines = max(1, function.facts["end"] - function.facts["start"] + 1)
-        contexts = graph.contexts(function.id)
-        sides = _side(contexts)
-        reachable = graph.reach(function.id, interrupt="isr" in sides and "thread" not in sides)
-        reach = sum(
-            1
-            for target_id in reachable
-            if target_id != function.id and graph.functions[target_id].noise is None
-        )
+        sides = sorted(sides_by_fn.get(function.id, ()))
+        reach = reach_isr[function.id] if ("isr" in sides and "thread" not in sides) else reach_thread[function.id]
         callers = len(
             {
                 caller_id
@@ -156,6 +262,9 @@ def modules(graph: ProjectGraph) -> list[dict]:
 
 
 def tree(workspace: Workspace) -> dict:
+    with workspace._lock:
+        if workspace._tree is not None:
+            return workspace._tree
     graph = workspace.graph
     root: dict = {"name": workspace.project["name"], "path": "", "dirs": {}, "files": []}
     for path in sorted(graph.files, key=str.lower):
@@ -184,7 +293,10 @@ def tree(workspace: Workspace) -> dict:
         noise = categories.pop() if len(categories) == 1 else None
         return {**node, "dirs": dirs, "noise": noise}
 
-    return finish(root)
+    built = finish(root)
+    with workspace._lock:
+        workspace._tree = built
+    return built
 
 
 def file_view(workspace: Workspace, path: str) -> dict:

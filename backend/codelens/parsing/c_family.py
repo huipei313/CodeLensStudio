@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 
 import tree_sitter_c
@@ -15,6 +16,19 @@ _LANGUAGES = {
     "c": Language(tree_sitter_c.language()),
     "cpp": Language(tree_sitter_cpp.language()),
 }
+_PARSER_LOCAL = threading.local()
+
+
+def _parser(language: str) -> Parser:
+    cache: dict[str, Parser] | None = getattr(_PARSER_LOCAL, "parsers", None)
+    if cache is None:
+        cache = {}
+        _PARSER_LOCAL.parsers = cache
+    parser = cache.get(language)
+    if parser is None:
+        parser = Parser(_LANGUAGES[language])
+        cache[language] = parser
+    return parser
 
 _CRITICAL_ENTER = re.compile(
     r"enter_?critical|critical_?(?:section_?)?enter"
@@ -108,7 +122,7 @@ class CFamilyExtractor:
         self.language = language
         self.source = text.encode("utf-8", "replace")
         self.masked = mask_source(self.source)
-        self.tree = Parser(_LANGUAGES[language]).parse(self.masked.data)
+        self.tree = _parser(language).parse(self.masked.data)
         self.functions: list[dict] = []
         self.types: list[dict] = []
         self.macros: list[dict] = []

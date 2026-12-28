@@ -61,6 +61,14 @@ function wordAtCursor(editor: monaco.editor.ICodeEditor | null): string {
   return (position && editor?.getModel()?.getWordAtPosition(position)?.word) || '';
 }
 
+function countLines(text: string): number {
+  let count = 1;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) count += 1;
+  }
+  return count;
+}
+
 const views: Record<View, { label: string; title: string; icon: IconName; key: string }> = {
   entries: { label: '主干', title: '执行主干', icon: 'slice', key: 'Ctrl+Shift+Y' },
   files: { label: '文件', title: '文件', icon: 'files', key: 'Ctrl+Shift+E' },
@@ -104,6 +112,7 @@ function useConnection(onReturn: () => void): [Connection, () => void] {
     };
     window.addEventListener('service-lost', lost);
     const check = async () => {
+      if (connection === 'online' && document.hidden) return;
       active?.abort();
       const controller = new AbortController();
       active = controller;
@@ -1155,7 +1164,7 @@ function Workspace({
     return context && context.id === active?.id ? callsFromFunction(context, hidden) : [];
   }, [sliceCalls, context, active, hidden]);
   const scope = (onStepNow ? step?.function : active?.id) ?? '';
-  const lineCount = useMemo(() => spot?.view.text.split('\n').length ?? 0, [spot?.view]);
+  const lineCount = useMemo(() => (spot?.view.text ? countLines(spot.view.text) : 0), [spot?.view]);
 
   useLayoutEffect(() => {
     navigator.current = {
