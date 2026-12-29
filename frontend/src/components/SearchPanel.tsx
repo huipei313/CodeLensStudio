@@ -119,7 +119,7 @@ export function SearchPanel({ pid, request, visible, noiseKey, go, onEditRules }
                 ? `在 ${result.searched} 个文件中没有找到。`
                 : `${result.files.length} 个文件，${result.count} 行${result.truncated ? '，结果过多，仅显示一部分' : ''}`)}
           {result && result.hidden_files > 0 && (
-            <button type="button" className="text-button" onClick={onEditRules} title="调整降噪规则">
+            <button type="button" className="link" onClick={onEditRules} title="调整降噪规则">
               未搜索 {result.hidden_files} 个样板文件
             </button>
           )}

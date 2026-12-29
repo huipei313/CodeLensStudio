@@ -43,6 +43,20 @@ export function Learning(props: Props) {
     {!provider?.ready && <div className="lesson-intro">
       <h3>离线读码可正常使用</h3>
       <p>{provider?.error || '配置模型后，可以沿当前切片追踪数据流、推演语句改动，也可以先手推再核对结果。'}</p>
+      <div className="lesson-preview-modes" aria-label="支持的精读模式">
+        {(Object.keys(modes) as Mode[]).map((id) => (
+          <div key={id} className="lesson-preview-item">
+            <strong>{modes[id]}</strong>
+            <span className="sub">{{
+              flow: '追踪输入到输出的每一步数据流转',
+              engineering: '核对中断时序、临界区与寄存器副作用',
+              why: '推演删改、换序或去掉 volatile 的故障',
+              blank: '遮住关键行手写补全并核对反馈',
+              trace: '给定初值手推变量变化再对照解析',
+            }[id]}</span>
+          </div>
+        ))}
+      </div>
       {configure ? <><p>在 AI 设置中填写兼容端点、模型名和密钥，或启用本机 Ollama。也可在服务端 .env 中配置。</p>
         <button className="button primary" onClick={configure}>打开 AI 设置</button></>
         : <p>请在服务所在电脑的本机地址配置模型。</p>}

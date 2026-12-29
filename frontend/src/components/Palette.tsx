@@ -52,7 +52,7 @@ export function Palette({ pid, initial, navigator, onClose }: Props) {
   useEffect(() => {
     if (mode || !query || !pid) {
       setError('');
-      if (!query) setHits(null);
+      setHits(null);
       return;
     }
     const controller = new AbortController();

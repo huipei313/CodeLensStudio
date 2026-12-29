@@ -197,6 +197,7 @@ export function Assembly({ pid, file, cursor, selection, onLine, onHighlight }: 
       {custom && <textarea spellCheck={false} className="mono" rows={5} aria-label="独立编译片段" value={draft}
         onChange={(e) => setDraft(e.target.value)} />}
       {remote && <p className="asm-warning">Godbolt 会收到本次编译的源码。请勿发送私有代码。</p>}
+      {!tools && !error && <p className="muted" role="status">正在探测本机编译器（GCC / Arm GCC）…</p>}
       {tools && !remote && !tools[compiler] && <p className="error-text">未检测到 GCC。请检查 PATH 或 CODELENS_ARM_GCC，重启后再试。</p>}
       {error && <p className="error-text" role="alert">{error}</p>}
       {!result && <p className="muted">选择完整函数或编辑独立片段。只编译可信代码，不执行程序。支持常用标准头文件，工程依赖需在片段中补全。</p>}

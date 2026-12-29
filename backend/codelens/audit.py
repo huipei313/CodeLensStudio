@@ -230,7 +230,13 @@ def _judge(graph: ProjectGraph, variable: Variable, path: str, accesses: list[di
     }
     if not info["volatile"] and info["resolved"]:
         severity = "high" if isr_writes and any("r" in a["rw"] for a in exposed) else "medium"
-        direction = "中断写、主循环侧读写" if isr_writes else "主循环侧写、中断读"
+        if isr_writes:
+            has_read = any("r" in a["rw"] for a in thread)
+            has_write = any("w" in a["rw"] for a in thread)
+            thread_op = "读写" if (has_read and has_write) else "写" if has_write else "读"
+            direction = f"中断写、主循环侧{thread_op}"
+        else:
+            direction = "主循环侧写、中断读"
         return {
             "rule": "shared-missing-volatile",
             "severity": severity,

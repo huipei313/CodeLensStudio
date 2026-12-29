@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 
 export interface Command {
   id: string;
@@ -11,13 +11,36 @@ export interface Command {
 }
 
 const layers = new Map<string, Command[]>();
+let version = 0;
+const listeners = new Set<() => void>();
+const notify = () => {
+  version += 1;
+  for (const listener of listeners) listener();
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** Re-renders consumers when command availability changes. */
+export const useCommandVersion = () => useSyncExternalStore(subscribe, () => version);
 
 /** Publish the commands of a component for as long as it is mounted. Later layers win. */
 export function useCommands(layer: string, commands: Command[]) {
   useLayoutEffect(() => {
+    const prev = layers.get(layer);
+    const prevKey = prev?.map((c) => `${c.id}:${c.enabled !== false}`).join(',') ?? '';
+    const nextKey = commands.map((c) => `${c.id}:${c.enabled !== false}`).join(',');
     layers.set(layer, commands);
+    if (prevKey !== nextKey) notify();
   });
-  useEffect(() => () => void layers.delete(layer), [layer]);
+  useEffect(
+    () => () => {
+      layers.delete(layer);
+      notify();
+    },
+    [layer],
+  );
 }
 
 export const allCommands = () => [...layers.values()].flat();

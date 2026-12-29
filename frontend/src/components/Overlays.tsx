@@ -135,7 +135,7 @@ export function Overlays(): ReactNode {
         {toasts.map((item) => (
           <div key={item.id} className={`toast ${item.tone}`} role={item.tone === 'error' ? 'alert' : 'status'}>
             <span className="grow wrap">{item.text}</span>
-            <button type="button" className="icon-button" title="关闭" onClick={() => dismiss(item.id)}>
+            <button type="button" className="icon-button" title="关闭提示" aria-label="关闭提示" onClick={() => dismiss(item.id)}>
               <Icon name="close" size={14} />
             </button>
           </div>

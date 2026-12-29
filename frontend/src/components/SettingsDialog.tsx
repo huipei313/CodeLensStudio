@@ -97,13 +97,20 @@ function Appearance({ native }: { native: boolean }) {
           {FONT_SIZES.map((size) => <option key={size} value={size}>{size} px</option>)}
         </select>
       </label>
-      {native && (
+      {native ? (
         <label className="setting">
           <span className="grow">界面大小</span>
           <select value={zoom} onChange={(event) => setPrefs({ zoom: Number(event.target.value) })}>
             {ZOOMS.map((value) => <option key={value} value={value}>{Math.round(value * 100)}%</option>)}
           </select>
         </label>
+      ) : (
+        <div className="setting">
+          <span className="grow">
+            界面大小
+            <span className="sub">浏览器标签页模式下请使用浏览器缩放（Ctrl++ / Ctrl+- / Ctrl+0）</span>
+          </span>
+        </div>
       )}
       <Toggle name="wordWrap" label="自动换行" hint="长行折到编辑器宽度以内" />
       <Toggle name="minimap" label="显示缩略图" hint="在代码右侧显示整个文件的轮廓" />
@@ -139,6 +146,13 @@ function Storage({ system }: { system: SystemInfo | null }) {
     return <p className="muted">请在服务所在电脑上查看和清理本地数据。</p>;
   }
   const clear = async () => {
+    const yes = await confirmAction({
+      title: '清理汇编结果缓存',
+      message: '将删除本机缓存的汇编编译结果，下次编译时会重新生成。不会影响工程文件或笔记。',
+      action: '清理缓存',
+      danger: true,
+    });
+    if (!yes) return;
     setBusy(true);
     setError('');
     try {

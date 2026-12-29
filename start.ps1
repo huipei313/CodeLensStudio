@@ -91,7 +91,7 @@ foreach ($tool in 'uv', 'npm.cmd') {
     }
 }
 
-Invoke-In $backend 'uv' @('sync', '--locked')
+Invoke-In $backend 'uv' @('sync', '--locked', '--inexact')
 
 $lock = Get-Item (Join-Path $frontend 'package-lock.json')
 $installed = Get-Item (Join-Path $frontend 'node_modules\.package-lock.json') -ErrorAction SilentlyContinue

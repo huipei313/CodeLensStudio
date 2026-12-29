@@ -440,7 +440,9 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       : []),
     { id: 'app.settings', title: '设置…', keys: ['Ctrl+,'], run: () => setSettings('appearance') },
     ...(onLogout ? [{ id: 'app.logout', title: '退出登录', run: onLogout }] : []),
-    ...(system?.can_quit ? [{ id: 'app.quit', title: '退出 CodeLens Studio', run: () => void quit() }] : []),
+    ...(system?.can_quit
+      ? [{ id: 'app.quit', title: native ? '退出 CodeLens Studio' : '停止本机服务', run: () => void quit() }]
+      : []),
     { id: 'app.palette', title: '命令面板', keys: ['Ctrl+Shift+P', 'F1'], run: () => openPalette('>') },
     { id: 'go.anything', title: '转到文件或符号…', keys: ['Ctrl+P', 'Ctrl+K'], run: () => openPalette(loaded && !job ? '' : '>') },
     {
@@ -960,7 +962,7 @@ function Workspace({
     if (slice) {
       void loadSlice(slice.function, slice.name, slice.depth, []).then((data) => {
         changeCollapsed((keys) => keys.clear());
-        if (data && showTimeline) select(data.root);
+        if (data && view === 'entries' && showTimeline) select(data.root);
         else setStepKey('0');
       });
     }
@@ -1325,6 +1327,8 @@ function Workspace({
               setPanel('context');
               void go(place);
             }}
+            onChange={setNotes}
+            onError={(message) => onError(new Error(message))}
           />
         )}
       </aside>

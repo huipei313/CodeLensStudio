@@ -283,7 +283,15 @@ function Bits({ url }: { url: string }) {
     <>
       <div className="mem-row">
         <h3 className="grow">位级解析</h3>
-        <select aria-label="数值格式" value={format} onChange={(e) => setFormat(e.target.value)}>
+        <select
+          aria-label="数值格式"
+          value={format}
+          onChange={(e) => {
+            const next = e.target.value;
+            setFormat(next);
+            setInput((prev) => (prev.mode === 'hex' ? { mode: 'decimal', value: result?.decimal ?? '0.5' } : prev));
+          }}
+        >
           <option value="float32">IEEE 754 · float32</option><option value="float64">IEEE 754 · float64</option>
           <option>Q15</option><option>Q31</option>
         </select>

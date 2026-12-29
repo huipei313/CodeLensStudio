@@ -22,17 +22,21 @@ export function ImportDialog({ mode, canPick, onClose, onStarted }: Props) {
 function useSubmit(onStarted: (job: Job) => void) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const submit = async (start: () => Promise<Job>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
       onStarted(await start());
     } catch (reason) {
       setError((reason as Error).message);
+      busyRef.current = false;
       setBusy(false);
     }
   };
-  return { error, busy, submit };
+  return { error, busy, submit, clearError: () => setError('') };
 }
 
 function LocalForm({ canPick, onStarted }: { canPick: boolean; onStarted: (job: Job) => void }) {
@@ -40,7 +44,7 @@ function LocalForm({ canPick, onStarted }: { canPick: boolean; onStarted: (job: 
   const [path, setPath] = useState('');
   const [listing, setListing] = useState<Listing | null>(null);
   const [listError, setListError] = useState('');
-  const { error, busy, submit } = useSubmit(onStarted);
+  const { error, busy, submit, clearError } = useSubmit(onStarted);
   const browseTicket = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -53,6 +57,7 @@ function LocalForm({ canPick, onStarted }: { canPick: boolean; onStarted: (job: 
 
   const browse = async (target: string) => {
     const ticket = ++browseTicket.current;
+    clearError();
     try {
       const result = await api.browse(target);
       if (!mounted.current || ticket !== browseTicket.current) return;
@@ -97,6 +102,8 @@ function LocalForm({ canPick, onStarted }: { canPick: boolean; onStarted: (job: 
             placeholder="例如 D:\projects\firmware"
             onChange={(event) => {
               browseTicket.current += 1;
+              clearError();
+              setListError('');
               setPath(event.target.value);
             }}
           />
@@ -135,7 +142,7 @@ function LocalForm({ canPick, onStarted }: { canPick: boolean; onStarted: (job: 
 
 function GithubForm({ onStarted }: { onStarted: (job: Job) => void }) {
   const [url, setUrl] = useState('');
-  const { error, busy, submit } = useSubmit(onStarted);
+  const { error, busy, submit, clearError } = useSubmit(onStarted);
   return (
     <form
       onSubmit={(event: FormEvent) => {
@@ -151,7 +158,10 @@ function GithubForm({ onStarted }: { onStarted: (job: Job) => void }) {
           autoFocus
           spellCheck={false}
           placeholder="https://github.com/owner/repo"
-          onChange={(event) => setUrl(event.target.value)}
+          onChange={(event) => {
+            clearError();
+            setUrl(event.target.value);
+          }}
         />
       </label>
       {error && <p className="error-text">{error}</p>}
