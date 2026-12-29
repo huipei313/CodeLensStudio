@@ -18,7 +18,7 @@ export function Welcome({ projects, onOpen, onRemove }: WelcomeProps) {
           <img src="/icon.svg" alt="" width={36} height={36} />
           <div>
             <h1>CodeLens Studio</h1>
-            <p className="muted">C / C++ / Python 嵌入式与系统代码静态剖析工作台 · 目标工程严格只读</p>
+            <p className="muted">C / C++ / Java / Python 嵌入式与系统代码静态剖析工作台 · 目标工程严格只读</p>
           </div>
         </header>
         <div className="welcome-grid">
@@ -165,10 +165,10 @@ export function Summary({ overview, onView, onSearch, onOpenSlice }: SummaryProp
           <span className="dash-icon">
             <Icon name={project.kind === 'github' ? 'repo' : 'folder'} size={20} />
           </span>
-          <div className="grow">
+          <div className="dash-meta grow">
             <h1>{project.name}</h1>
-            <p className="mono sub selectable wrap">
-              {project.origin || project.root}
+            <p className="mono sub selectable dash-path" title={project.origin || project.root}>
+              <span className="clip">{project.origin || project.root}</span>
               {project.revision && <span className="tag commit">{project.revision.slice(0, 10)}</span>}
             </p>
           </div>
@@ -192,7 +192,10 @@ export function Summary({ overview, onView, onSearch, onOpenSlice }: SummaryProp
           <div className="metric-card">
             <span className="metric-label">业务代码</span>
             <strong className="metric-value">{stats.user_files} <small>文件</small></strong>
-            <span className="sub">{stats.user_functions} 个用户函数</span>
+            <span className="sub">
+              {stats.user_functions} 个用户函数
+              {stats.files > stats.user_files && ` · 已隐藏 ${stats.files - stats.user_files} 个样板文件`}
+            </span>
           </div>
           <div className="metric-card">
             <span className="metric-label">源文件规模</span>

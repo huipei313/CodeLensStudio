@@ -153,7 +153,13 @@ function FunctionContext({ pid, view, findings, hidden, go, onSlice, onFinding }
             <span className="sub">{callee.file ? baseName(callee.file) : '外部'}</span>
           </button>
         ))}
-        {hiddenCallees > 0 && <p className="empty">另有 {hiddenCallees} 个样板或库调用已隐藏。</p>}
+        {hiddenCallees > 0 && (
+          <p className="empty">
+            {callees.length === 0
+              ? `直接调用均归入样板或库（${hiddenCallees} 个），执行主干会自动穿过它们定位到业务回调。`
+              : `另有 ${hiddenCallees} 个样板或库调用已隐藏。`}
+          </p>
+        )}
         {view.callees.length === 0 && <p className="empty">没有调用其他函数。</p>}
       </Section>
 

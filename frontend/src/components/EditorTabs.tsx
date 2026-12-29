@@ -59,7 +59,7 @@ export const EditorTabs = memo(function EditorTabs({ tabs, active, onOverview, o
         <div
           key={path}
           className={`editor-tab${path === active ? ' active' : ''}${pinned ? '' : ' preview'}`}
-          title={pinned ? path : `${path}\n双击保持打开`}
+          title={pinned ? path : `${path}（预览标签，双击保持打开）`}
           onContextMenu={(event) => contextMenu(event, items(path))}
           onMouseDown={(event) => event.button === 1 && event.preventDefault()}
           onAuxClick={(event) => event.button === 1 && onClose([path])}

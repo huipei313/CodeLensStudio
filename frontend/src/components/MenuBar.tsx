@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { type Command, keyLabel, menuItems, MENUS } from '../commands';
+import { type Command, keyLabel, menuItems, MENUS, useCommandVersion } from '../commands';
 import { Icon } from './Icon';
 import { menuKeys } from './Overlays';
 
 export function MenuBar() {
+  useCommandVersion();
   const [open, setOpen] = useState<number | null>(null);
   const element = useRef<HTMLDivElement>(null);
+  const resolved = MENUS.map((menu) => ({ title: menu.title, items: menuItems(menu.items) }));
   const close = (refocus: boolean) => {
     if (refocus && open !== null) element.current?.querySelectorAll<HTMLElement>('.menu-title')[open]?.focus();
     setOpen(null);
@@ -30,33 +32,42 @@ export function MenuBar() {
   }, [open]);
   return (
     <nav className="menubar" ref={element} role="menubar" aria-label="主菜单">
-      {MENUS.map((menu, index) => (
-        <div
-          key={menu.title}
-          className="menu-group"
-          onKeyDown={(event) => {
-            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-            const next = (index + (event.key === 'ArrowRight' ? 1 : MENUS.length - 1)) % MENUS.length;
-            element.current?.querySelectorAll<HTMLElement>('.menu-title')[next]?.focus();
-            if (open !== null) setOpen(next);
-            event.preventDefault();
-          }}
-        >
-          <button
-            type="button"
-            className="menu-title"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={open === index}
-            onClick={() => setOpen(open === index ? null : index)}
-            onMouseEnter={() => open !== null && setOpen(index)}
-            onKeyDown={(event) => event.key === 'ArrowDown' && (setOpen(index), event.preventDefault())}
+      {resolved.map((menu, index) => {
+        const disabled = menu.items.length === 0;
+        return (
+          <div
+            key={menu.title}
+            className="menu-group"
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+              const step = event.key === 'ArrowRight' ? 1 : -1;
+              let next = index;
+              for (let i = 0; i < resolved.length; i += 1) {
+                next = (next + step + resolved.length) % resolved.length;
+                if (resolved[next].items.length > 0) break;
+              }
+              element.current?.querySelectorAll<HTMLElement>('.menu-title')[next]?.focus();
+              if (open !== null) setOpen(resolved[next].items.length > 0 ? next : null);
+              event.preventDefault();
+            }}
           >
-            {menu.title}
-          </button>
-          {open === index && <Drop items={menuItems(menu.items)} onClose={close} />}
-        </div>
-      ))}
+            <button
+              type="button"
+              className="menu-title"
+              role="menuitem"
+              disabled={disabled}
+              aria-haspopup="menu"
+              aria-expanded={!disabled && open === index}
+              onClick={() => !disabled && setOpen(open === index ? null : index)}
+              onMouseEnter={() => !disabled && open !== null && setOpen(index)}
+              onKeyDown={(event) => !disabled && event.key === 'ArrowDown' && (setOpen(index), event.preventDefault())}
+            >
+              {menu.title}
+            </button>
+            {!disabled && open === index && <Drop items={menu.items} onClose={close} />}
+          </div>
+        );
+      })}
     </nav>
   );
 }

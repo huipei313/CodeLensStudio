@@ -24,6 +24,7 @@
 .svd th:nth-child(2) { width: 27%; }
 .svd th:nth-child(3) { width: 20%; }
 .svd td input:not([type=file]), .svd td select { width: 100%; min-width: 0; padding: 3px; font-size: 12px; }
+.svd td select { padding: 3px 22px 3px 6px; }
 .svd input:invalid, .svd input[aria-invalid=true] { outline: 1px solid var(--fault); }
 .svd select { margin-top: 4px; }
 .svd summary { font-size: 12px; cursor: pointer; color: var(--thread); }

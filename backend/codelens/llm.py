@@ -56,8 +56,10 @@ class Settings(BaseModel):
             or any(ord(ch) <= 32 or ord(ch) == 127 for ch in self.base_url)
         ):
             raise CodeLensError("请填写 HTTP(S) 接口地址，凭据、查询参数和片段不能写在地址中。")
-        if self.local and (host not in ("127.0.0.1", "localhost", "::1") or self.key):
-            raise CodeLensError("免密模式仅支持本机回环地址，请清空密钥。")
+        if self.local and host not in ("127.0.0.1", "localhost", "::1"):
+            raise CodeLensError("免密模式仅支持本机回环地址（127.0.0.1、localhost 或 ::1）。")
+        if self.local and self.key:
+            raise CodeLensError("免密模式不需要 API 密钥，请清空密钥栏。")
         if not self.model or any(ord(ch) < 32 for ch in self.model):
             raise CodeLensError("请填写服务端提供的模型名。")
         if len(self.key) > 4096 or any(not 33 <= ord(ch) <= 126 for ch in self.key):

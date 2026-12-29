@@ -45,6 +45,7 @@
   --scroll: #3f4b5685;
   --scroll-hover: #586673b0;
   --shadow: #000a;
+  --backdrop: #0008;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%239aa7b2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");
   --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei UI', monospace;
   --code-size: 13px;
@@ -99,6 +100,7 @@
   --scroll: #99a6b180;
   --scroll-hover: #73828eb0;
   --shadow: #1b2a3626;
+  --backdrop: rgba(27, 36, 43, 0.28);
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%234b5964' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");
 }
 
@@ -196,15 +198,19 @@ input:not([type='checkbox'], [type='file']):focus, select:focus, textarea:focus 
   outline: none;
 }
 select {
-  appearance: none;
-  -webkit-appearance: none;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
   height: 26px;
   padding: 0 24px 0 8px;
+  background-color: var(--bg);
   background-image: var(--chevron);
   background-repeat: no-repeat;
   background-position: right 6px center;
   background-size: 12px 12px;
 }
+select::-ms-expand { display: none; }
+select::picker-icon { display: none; }
 textarea { width: 100%; resize: vertical; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 input[type='checkbox'] {
@@ -260,6 +266,8 @@ button.row.active { background: var(--selected); }
 .chip.thread { color: var(--thread); border-color: var(--thread-line); }
 .chip.task { color: var(--task); border-color: var(--task-line); }
 .chip.fault { color: var(--fault); border-color: var(--fault-line); }
+.chip.preset-chip { cursor: pointer; background: var(--bg); }
+.chip.preset-chip:hover { color: var(--text); border-color: var(--focus); background: var(--hover); }
 
 /* ---- popovers ---- */
 .popover {
@@ -348,7 +356,7 @@ button.row.active { background: var(--selected); }
 
 /* ---- step bar and breadcrumb ---- */
 .stepbar { padding: 7px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.stepbar-main { display: flex; align-items: center; gap: 8px; }
+.stepbar-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .step-count { color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chain-path { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
 .chain-path .link { color: var(--soft); }
@@ -363,6 +371,7 @@ button.row.active { background: var(--selected); }
 
 /* ---- editor ---- */
 .editor { flex: 1; min-height: 0; contain: strict; }
+.monaco-editor .scroll-decoration { pointer-events: none; }
 .dimmed { opacity: 0.4; }
 .target-line { background: var(--target); }
 .focus-bar { width: 2px !important; margin-left: 4px; background: var(--focus); }
@@ -454,7 +463,7 @@ progress { width: 100%; height: 4px; margin-top: 16px; accent-color: var(--threa
 
 /* ---- dialogs ---- */
 .dialog { width: min(600px, 92vw); padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 18px 48px var(--shadow); }
-.dialog::backdrop { background: #0008; }
+.dialog::backdrop { background: var(--backdrop); }
 .dialog-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 14px; max-height: 84vh; }
 .dialog form { display: grid; gap: 12px; min-height: 0; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }

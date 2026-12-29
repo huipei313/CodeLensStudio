@@ -1091,12 +1091,15 @@ class ProjectGraph:
             state = self.reach(entry.function_id, entry.kind in ISR_KINDS).get(function_id)
             if state is None:
                 continue
+            phases = set(state.phases)
+            if entry.function_id == function_id and self.functions[function_id].facts.get("superloop"):
+                phases.add("run")
             found.append(
                 {
                     "entry": entry.function_id,
                     "name": self.functions[entry.function_id].name,
                     "kind": entry.kind,
-                    "phases": sorted(state.phases),
+                    "phases": sorted(phases),
                     "inferred": state.inferred,
                 }
             )
