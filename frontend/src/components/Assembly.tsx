@@ -222,7 +222,7 @@ export function Assembly({ pid, file, cursor, selection, onLine, onHighlight }: 
           <code>{active.flags}</code>
           {Object.entries(active.sections).map(([key, size]) => <div key={key}>{key} · {bytes(size)}</div>)}
         </details>
-        <p className="sub">{linked ? '点击汇编可跳回编辑器。' : '左侧为编译时的源码快照。'}{!hasMatch && '当前行没有对应指令，优化可能合并或移除源码行。'}</p>
+        <p className="sub">{linked ? '点击汇编可跳回编辑器。' : '点击源码快照可联动高亮对应指令。'}{!hasMatch && '当前行没有对应指令，优化可能合并或移除源码行。'}</p>
         <div className={linked ? 'asm-list' : 'asm-list paired'} ref={listing}>
           {!linked && <div className="asm-column" aria-label="源码快照">
             {active.source.map((sourceLine, index) => (

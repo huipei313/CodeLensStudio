@@ -102,7 +102,7 @@ wheels = [
 
 [[package]]
 name = "codelens-studio"
-version = "0.6.4"
+version = "0.6.5"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

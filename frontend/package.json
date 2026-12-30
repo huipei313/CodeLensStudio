@@ -1,7 +1,7 @@
 {
   "name": "codelens-studio-frontend",
   "private": true,
-  "version": "0.6.4",
+  "version": "0.6.5",
   "type": "module",
   "scripts": {
     "predev": "node pdf-assets.mjs",

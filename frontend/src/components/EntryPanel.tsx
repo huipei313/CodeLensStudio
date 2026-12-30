@@ -127,7 +127,8 @@ function ModuleList({ modules, onOpen }: { modules: FeatureModule[]; onOpen: (fn
                   const isr = fn.sides.includes('isr');
                   const thread = fn.sides.includes('thread');
                   const dot = isr ? 'isr' : thread ? 'thread' : '';
-                  const sideTag = isr && thread ? '双上下文' : isr ? '中断' : thread ? '主循环' : '';
+                  const embedded = /\.(?:[ch](?:pp|xx)?|cc|hh|hpp|hxx|ino|s|asm)$/i.test(module.file);
+                  const sideTag = isr && thread ? '双上下文' : isr ? '中断' : thread ? (embedded ? '主循环' : '主流程') : '';
                   return (
                     <button type="button" key={fn.id} className="row entry" onClick={() => onOpen(fn)}>
                       <span className={`dot${dot ? ` ${dot}` : ''}`} />
