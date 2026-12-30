@@ -33,5 +33,6 @@
 .asm-column code { white-space: pre; font: inherit; }
 @container (max-width: 520px) {
   .asm-list.paired { flex-direction: column; flex-basis: 360px; }
+  .asm-list.paired > .asm-column:first-child { flex: 0 1 auto; max-height: 40%; }
   .asm-column + .asm-column { border-left: none; border-top: 1px solid var(--line); }
 }

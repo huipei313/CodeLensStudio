@@ -3,6 +3,7 @@ import { api, ApiError, download, send } from '../api';
 import type { Note, Place, SliceNode } from '../types';
 import type { Provider } from './AiSettings';
 import { Icon } from './Icon';
+import { confirmAction } from './Overlays';
 
 const modes = {
   flow: '原理与数据流', engineering: '工程深水区', why: '反事实推演', blank: '关键行重填', trace: '数据流手推',
@@ -127,6 +128,19 @@ function Lesson({ pid, spec, provider, cursor, steps, onDepth, onMask, go, onNot
   const cite = (ref: Ref, index: number) => <button type="button" key={index} className="link mono" onClick={() => go(ref)}>
     {location(ref)}
   </button>;
+  const hasDraft = Object.values(attempts).some((item) => !item.grade && item.answers.some((a) => a.trim().length > 0));
+  const changeDepth = async (next: number) => {
+    if (!onDepth) return;
+    if (hasDraft) {
+      const yes = await confirmAction({
+        title: '调整切片深度',
+        message: '调整切片深度会刷新当前学习内容，未提交的练习作答将会清空。确定继续吗？',
+        action: '继续调整',
+      });
+      if (!yes) return;
+    }
+    onDepth(next);
+  };
   return <>
     <div className="lesson-scope">
       <strong className="mono clip">{root.name}</strong><span>{steps.length} 步</span>
@@ -138,7 +152,7 @@ function Lesson({ pid, spec, provider, cursor, steps, onDepth, onMask, go, onNot
             type="button"
             aria-label="减少切片深度"
             disabled={waiting || spec.depth <= 1}
-            onClick={() => onDepth(spec.depth - 1)}
+            onClick={() => void changeDepth(spec.depth - 1)}
           >
             <Icon name="minus" size={12} />
           </button>
@@ -147,7 +161,7 @@ function Lesson({ pid, spec, provider, cursor, steps, onDepth, onMask, go, onNot
             type="button"
             aria-label="增加切片深度"
             disabled={waiting || spec.depth >= 20}
-            onClick={() => onDepth(spec.depth + 1)}
+            onClick={() => void changeDepth(spec.depth + 1)}
           >
             <Icon name="plus" size={12} />
           </button>
