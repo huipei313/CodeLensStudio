@@ -13,7 +13,7 @@
 .asm-controls .button.primary { margin-left: auto; }
 .asm-warning { color: var(--isr); }
 .asm-panel textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
-.asm-panel .error-text { white-space: pre-wrap; max-height: 12em; overflow: auto; }
+.asm-panel .error-text { font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; max-height: 12em; overflow: auto; }
 .asm-compare { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
 .asm-compare button { width: 100%; border-left: 2px solid transparent; padding: 6px 8px; font-size: 12px; }
 .asm-compare button:hover, .asm-column button:hover:enabled { background: var(--hover); }
@@ -31,7 +31,7 @@
 .asm-column span { text-align: right; color: var(--soft); min-width: 2.5ch; }
 .asm-column span + span { color: var(--faint); min-width: 3ch; }
 .asm-column code { white-space: pre; font: inherit; }
-@container (max-width: 380px) {
-  .asm-list.paired { flex-direction: column; flex-basis: 400px; }
+@container (max-width: 520px) {
+  .asm-list.paired { flex-direction: column; flex-basis: 360px; }
   .asm-column + .asm-column { border-left: none; border-top: 1px solid var(--line); }
 }
