@@ -52,7 +52,7 @@ export function AiSettings({ current, onSave }: Props) {
       const base = url.trim();
       const name = model.trim();
       if (!base) {
-        setError('请填写 OpenAI 兼容端点地址，或点击下方常用预设快速填入。');
+        setError('请填写 OpenAI 兼容端点地址，或点击上方常用预设快速填入。');
         return;
       }
       if (!/^https?:\/\//i.test(base)) {

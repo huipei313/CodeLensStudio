@@ -248,18 +248,26 @@ class Store:
 
 
 def _clean_note(item: object, index: int) -> dict:
+    if not isinstance(item, dict):
+        raise CodeLensError(f"第 {index + 1} 条笔记格式有误，未导入任何内容。")
+    for required in ("file", "line", "text"):
+        if required not in item:
+            raise CodeLensError(f"第 {index + 1} 条笔记缺少必要字段（{required}），未导入任何内容。")
+    now = time.time()
     try:
+        raw_id = item.get("id")
+        note_id = str(raw_id).strip()[:64] if raw_id is not None and str(raw_id).strip() else uuid.uuid4().hex[:12]
         note = {
-            "id": str(item["id"])[:64],
+            "id": note_id,
             "file": str(item["file"]),
             "function": str(item.get("function", "")),
             "line": int(item["line"]),
             "text": str(item["text"])[:MAX_NOTE_LENGTH],
-            "created": float(item.get("created", 0)),
-            "updated": float(item.get("updated", 0)),
+            "created": float(item.get("created", now)),
+            "updated": float(item.get("updated", now)),
         }
-    except (KeyError, TypeError, ValueError, AttributeError) as error:
-        raise CodeLensError(f"第 {index + 1} 条笔记缺少必要字段，未导入任何内容。") from error
+    except (TypeError, ValueError) as error:
+        raise CodeLensError(f"第 {index + 1} 条笔记字段类型无效，未导入任何内容。") from error
     if not (math.isfinite(note["created"]) and math.isfinite(note["updated"])):
         raise CodeLensError(f"第 {index + 1} 条笔记的时间戳无效，未导入任何内容。")
     if note["line"] < 1 or not note["id"] or not note["file"]:

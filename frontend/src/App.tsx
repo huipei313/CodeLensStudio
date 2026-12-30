@@ -1470,10 +1470,23 @@ function Workspace({
             <section className="lab-intro">
               <p>打开文件或选择左侧入口，查看调用关系、变量和笔记。</p>
               <button onClick={() => setPanel('learning')}>切片精读<span className="sub">跟踪数据流，重填关键行，核对手推结果</span></button>
-              <button onClick={() => setPanel('registers')}>寄存器<span className="sub">导入 SVD，解析快照和位域差异</span></button>
-              <button onClick={() => setPanel('assembly')}>汇编剖析<span className="sub">逐行对照指令，比较代码段大小</span></button>
-              <button onClick={() => setPanel('memory')}>内存剖析<span className="sub">分析 MAP / ELF，查看对齐和数值位模式</span></button>
               <button onClick={() => setPanel('manuals')}>手册联读<span className="sub">挂载 PDF，把高亮摘录关联到源码行</span></button>
+              {overview.stats.languages.c || overview.stats.languages.cpp || overview.stats.languages.asm ? (
+                <>
+                  <button onClick={() => setPanel('registers')}>寄存器<span className="sub">导入 SVD，解析快照和位域差异</span></button>
+                  <button onClick={() => setPanel('assembly')}>汇编剖析<span className="sub">逐行对照指令，比较代码段大小</span></button>
+                  <button onClick={() => setPanel('memory')}>内存剖析<span className="sub">分析 MAP / ELF，查看对齐和数值位模式</span></button>
+                </>
+              ) : (
+                <details className="lab-more">
+                  <summary className="sub">嵌入式与底层工具（C / C++ 适用）</summary>
+                  <div className="lab-more-list">
+                    <button onClick={() => setPanel('registers')}>寄存器<span className="sub">导入 SVD，解析快照和位域差异</span></button>
+                    <button onClick={() => setPanel('assembly')}>汇编剖析<span className="sub">逐行对照指令，比较代码段大小</span></button>
+                    <button onClick={() => setPanel('memory')}>内存剖析<span className="sub">分析 MAP / ELF，查看对齐和数值位模式</span></button>
+                  </div>
+                </details>
+              )}
             </section>
           )}
         </div>

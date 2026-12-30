@@ -298,6 +298,8 @@ button.row.active { background: var(--selected); }
 }
 .lab-intro .sub { display: block; margin-top: 3px; }
 .lab-intro button:hover { border-color: var(--edge); background: var(--hover); color: var(--text); }
+.lab-more { margin-top: 4px; }
+.lab-more-list { display: grid; gap: 8px; margin-top: 8px; }
 .manual-link { color: var(--thread-text) !important; background: var(--thread-bg); font-size: 11px; cursor: default; border-radius: 3px; }
 .manual-link:hover { background: var(--selected); }
 .asm-mark { background: var(--mark); }

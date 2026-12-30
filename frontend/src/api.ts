@@ -55,10 +55,11 @@ export function download(url: string) {
 }
 
 export function send<T>(method: string, url: string, body?: unknown): Promise<T> {
+  if (body === undefined) return request<T>(url, { method });
   return request<T>(url, {
     method,
     headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: JSON.stringify(body),
   });
 }
 

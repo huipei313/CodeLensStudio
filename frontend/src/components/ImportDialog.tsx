@@ -129,7 +129,7 @@ function LocalForm({ canPick, onStarted }: { canPick: boolean; onStarted: (job: 
         ))}
         {listing?.dirs.length === 0 && <p className="empty">没有子目录。</p>}
       </div>
-      {(error || listError) && <p className="error-text">{error || listError}</p>}
+      {(error || listError) && <p role="alert" className="error-text">{error || listError}</p>}
       <footer className="dialog-foot">
         <span className="muted grow">只读扫描，不会改动目录中的任何文件。</span>
         <button type="submit" className="button primary" disabled={busy || picking || !path.trim()}>
@@ -164,7 +164,7 @@ function GithubForm({ onStarted }: { onStarted: (job: Job) => void }) {
           }}
         />
       </label>
-      {error && <p className="error-text">{error}</p>}
+      {error && <p role="alert" className="error-text">{error}</p>}
       <footer className="dialog-foot">
         <span className="muted grow">浅克隆到本机缓存，也可以粘贴带 /tree/分支名 的地址。</span>
         <button type="submit" className="button primary" disabled={busy || !url.trim()}>
